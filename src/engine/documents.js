@@ -23,6 +23,20 @@ export function documents(files){return cached(files,'engine:documents',()=>{
  return {docs,index};
 });}
 
+// "a/b/c" addresses a control nested inside definition a. Find it as written, before any path overrides.
+export function nestedDefinition(files,namespace,address,originFile){
+ const [root,...names]=address.split('/');
+ for(const layer of [...definitionLayers(files,namespace+'.'+root,originFile).layers].reverse()){
+  let found={...layer,path:[layer.name]};
+  for(const name of names){
+   const list=Array.isArray(found?.obj.controls)?found.obj.controls:[];let next;
+   list.forEach((entry,i)=>{if(record(entry))for(const [key,obj]of Object.entries(entry))if(!next&&record(obj)&&key.split('@')[0]===name)next={...found,name:key,obj,path:[...found.path,'controls',i,key]};});
+   found=next;if(!found)break;
+  }
+  if(found)return found;
+ }
+}
+
 // Definitions of one control, lowest layer first. One pack contributes at most one layer.
 export function definitionLayers(files,key,originFile){
  const all=documents(files).index.get(key)||[];

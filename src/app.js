@@ -8,6 +8,7 @@ import {ScriptControls,renderRuntimeForm} from './script-controls.js';
 import {sampleCatalog} from './state-samples.js';
 import {StateSampleControls} from './state-sample-controls.js';
 import {cached} from './cache.js';
+import {routePages,applyPage,containerSimulation,packContent} from './container-samples.js';
 import {previewReadiness} from './preview-readiness.js';
 import {Playback} from './playback.js';
 import {Comparison} from './comparison.js';
@@ -48,7 +49,7 @@ import {resolveProject,resolveScene} from './resolver.js';
 import {screens} from './project.js';
 import {parse,nodes,at} from './core.js';
 import {setPackOrder} from './engine/packs.js';
-import {languageTexts} from './engine/language.js';
+import {languageTexts,localize} from './engine/language.js';
 import {renderPackOrder} from './pack-order.js';
 const sourceDrafts=new SourceDrafts();
 const previewFont=new PreviewFont();
@@ -406,7 +407,7 @@ function openScreen(screen){
 function openRoute(route){
   homeVisible=false;
   const saved=routePreset(route),matchesCurrent=routeMatches(route,route.kind==='container'?simulation.containerTitle:simulation.formTitle);
-  simulation=saved?structuredClone(saved):matchesCurrent||route.sample===undefined?simulation:route.kind==='container'?{...simulation,containerTitle:route.sample}:{...simulation,formTitle:route.sample,formBody:'',formButtons:[]};
+  simulation=saved?structuredClone(saved):route.kind==='container'?containerSimulation(files,route,simulation):matchesCurrent||route.sample===undefined?simulation:{...simulation,formTitle:route.sample,formBody:'',formButtons:[]};
   activeForm=null;navigationOrigin=null;current=route.screen.file;selection=route.node.id;expanded.add(route.screen.id);syncSimulation();render();
   if(route.sample===undefined&&!saved&&!matchesCurrent)toast('此标题条件无法自动推断，请在模拟数据中指定 formTitle。');
 }
@@ -450,7 +451,7 @@ function hideHome(){homeVisible=false;$('home').hidden=true;$('viewport').hidden
 $('tree').addEventListener('click',event=>{if(event.target.closest('button'))hideHome();},true);
 $('searchResults').addEventListener('click',hideHome,true);
 $('homeButton').onclick=()=>{homeVisible=!homeVisible;if(homeVisible){playback.pause();comparison.dispose();homeModel=null;renderHome();}else render();};
-function routeSimulation(route){const preset=routePreset(route);return preset?structuredClone(preset):routeMatches(route,route.kind==='container'?simulation.containerTitle:simulation.formTitle)?simulation:route.kind==='container'?{...simulation,containerTitle:route.sample}:{...simulation,formTitle:route.sample,formButtons:[]};}
+function routeSimulation(route){const preset=routePreset(route);return preset?structuredClone(preset):route.kind==='container'?containerSimulation(files,route,simulation):routeMatches(route,simulation.formTitle)?simulation:{...simulation,formTitle:route.sample,formButtons:[]};}
 function renderHome(){
   const home=$('home');home.hidden=!homeVisible;if(homeVisible){$('previewStatus').hidden=true;$('stateSamples').hidden=true;}$('viewport').hidden=homeVisible||$('dualPreview').checked;$('comparison').hidden=homeVisible||!$('dualPreview').checked;$('breadcrumbs').hidden=homeVisible;$('screenLinks').hidden=homeVisible;
   if(!homeVisible)return;
@@ -478,6 +479,21 @@ function presetScene(value=simulation,inferFromData=false){
  if(inferFromData){const target=navigation.routes.find(r=>r.kind==='container'&&r.sample===value.containerTitle);if(target)return target.id;}
  return current+'::'+JSON.stringify(root?[root]:[]);
 }
+function currentContainer(){
+ const root=JSON.parse(selection||'[]')[0];
+ return model().routes.find(r=>r.kind==='container'&&r.screen.file===current&&r.node.path[0]===root&&r.sample===(simulation.containerTitle??'普通箱子'));
+}
+// Script-driven containers show one page at a time; let the viewer pick which sample page to look at.
+function renderContainerPages(){
+ const select=$('containerPage'),pages=homeVisible?[]:routePages(files,currentContainer());select.hidden=!pages.length;select.replaceChildren();if(!pages.length)return;
+ const texts=languageTexts(files),option=(value,label)=>{const item=document.createElement('option');item.value=value;item.textContent=label;select.append(item);};
+ pages.forEach((page,i)=>option(page.id,`示例页 ${i+1}/${pages.length} · ${page.title?stripFormatting(localize(texts,page.title)):page.id}`));
+ option('','不用示例（空格子）');
+ const custom=simulation.containerItems?.length&&!simulation.containerSample;if(custom)option('custom','自定义物品数据');
+ select.value=custom?'custom':simulation.containerSample||'';
+ select.title='示例数据由界面自身的显示条件推断，不代表游戏存档。';
+ select.onchange=()=>{const page=pages.find(item=>item.id===select.value);if(select.value==='custom')return;const {containerSample,...rest}=simulation;applySimulation(page?applyPage(rest,page):{...rest,containerItems:[]});};
+}
 function applySimulation(value){validateSimulation(value);$('simulation').value=JSON.stringify(value,null,2);$('simulate').click();}
 function renderStudio(){
  const selected=sceneNodes.find(n=>n.id===selection);let root=selected;while(root?.parent)root=root.parent;
@@ -488,7 +504,7 @@ function renderStudio(){
  const analysisObject=factorySample||(root?currentResolved?.data?.[root.path[0]]||root.obj:{});
  const schemas=renderFields($('channelStudio'),analysisObject,files,simulation,{index:runtimeNodes.get(selection)?._collectionIndex,onApply:applySimulation,onError:toast});
  renderStateSamples(root,selected,analysisObject);
- renderPreviewStatus(root,schemas);
+ renderPreviewStatus(root,schemas);renderContainerPages();
  if(factorySample){const note=document.createElement('small');note.id='factoryPreviewNote';note.textContent=scriptRuntime.running&&Array.isArray(simulation.chatMessages)?'沿工厂模板显示脚本聊天事件（最近 32 项），动画跟随虚拟 tick。':'沿工厂模板识别通道；画布为只读事件样本，不模拟触发频率或同时实例数。';$('channelStudio').append(note);}
  const select=$('savedPresets'),previous=select.value;select.replaceChildren();
  for(const entry of presets.entries){const option=document.createElement('option');option.value=entry.id;option.textContent=entry.name+' · '+entry.scene.split('::')[0];select.append(option);}
@@ -498,7 +514,7 @@ function renderStudio(){
  const budget=controlBudget(currentInstances?.data||{},root?.path[0],branches,{origins:currentResolved?.origins,file:current});$('controlBudget').className='budget '+budget.severity;$('controlBudget').textContent=`创建预算：本包 ${budget.custom} · 原版 ${budget.vanilla} · 合计 ${budget.total}（含隐藏分支；本包 >1000 黄、>3000 红）`;
  if(currentResolved?.issues.some(issue=>issue.message.includes('未找到'))) $('controlBudget').textContent+=' · 有继承未解析，数量为下限';
  $('budgetBranches').replaceChildren();for(const branch of budget.branches){const row=document.createElement('small');row.textContent=branch.label+'：本包 '+branch.custom+' · 原版 '+branch.vanilla+' · 合计 '+branch.total;$('budgetBranches').append(row);}
- shell.refresh({issues:lastIssues,budget,previewLabel:playerSaveLabel()||presets.entries.find(entry=>JSON.stringify(entry.data)===JSON.stringify(simulation))?.name||($('sampleMode')?.dataset.active==='true'?'包内状态示例':Object.keys(simulation).length?'临时预览数据':'默认模拟')});
+ shell.refresh({issues:lastIssues,budget,previewLabel:playerSaveLabel()||(simulation.containerSample&&currentContainer()?'示例格子数据':'')||presets.entries.find(entry=>JSON.stringify(entry.data)===JSON.stringify(simulation))?.name||($('sampleMode')?.dataset.active==='true'?'包内状态示例':Object.keys(simulation).length?'临时预览数据':'默认模拟')});
  const refreshMatrix=()=>{
   if(shell.mode!=='edit'||shell.right!=='matrix'||!$('matrixDetails').open)return;
   renderMatrix($('textureMatrix'),analysisObject,files,current);
@@ -511,7 +527,7 @@ function renderStudio(){
  };
  $('matrixDetails').ontoggle=refreshMatrix;refreshMatrix();
 }
-$('applyContainer').onclick=()=>{try{const pocket=$('containerDevice').value==='pocket';applySimulation({...simulation,containerTitle:$('containerTitle').value,touch:pocket,pocketEdition:pocket,pocketScreen:pocket});hideHome();render();}catch(error){toast(error.message);}};
+$('applyContainer').onclick=()=>{try{const pocket=$('containerDevice').value==='pocket';const title=$('containerTitle').value,root=JSON.parse(selection||'[]')[0],route=model().routes.find(r=>r.kind==='container'&&r.screen.file===current&&r.node.path[0]===root&&r.sample===title);applySimulation({...(route?containerSimulation(files,route,simulation):{...simulation,containerTitle:title}),touch:pocket,pocketEdition:pocket,pocketScreen:pocket});hideHome();render();}catch(error){toast(error.message);}};
 $('containerDevice').onchange=()=>$('applyContainer').click();
 $('savePreset').onclick=()=>{try{record();presets.save(presetScene(),$('presetName').value||'预设 '+(presets.entries.length+1),simulation);renderStudio();toast('已保存预设；请导出编辑器工程或预设 JSON 以便下次恢复。');}catch(error){toast(error.message);}};
 $('loadSavedPreset').onclick=()=>{
@@ -623,7 +639,8 @@ function openSimulationFields(fill=false){
 }
 function renderPreviewStatus(root,schemas=[]){
  const status=$('previewStatus');status.replaceChildren();
- const readiness=previewReadiness(sceneInfo?.scene||{runtime:new Map(),rects:new Map()},sceneNodes,root?.path[0],{error:data().error,buttonCount:formButtons(simulation,activeForm).length,schemas,mode});
+ const pages=routePages(files,currentContainer()),content=pages.length?packContent(sceneNodes,currentResolved.origins,root?.path[0]):null;
+ const readiness=previewReadiness(sceneInfo?.scene||{runtime:new Map(),rects:new Map()},sceneNodes,root?.path[0],{error:data().error,buttonCount:formButtons(simulation,activeForm).length,schemas,mode,content,pages:pages.length});
  const key=current+'::'+root?.path[0],changed=!homeVisible&&key!==previewSceneKey;
  if(!homeVisible)previewSceneKey=key;
  if(changed)document.querySelector('.bottom').scrollTop=0;
@@ -633,6 +650,7 @@ function renderPreviewStatus(root,schemas=[]){
  const message=document.createElement('span');message.textContent=readiness.message;status.append(message);
  if(readiness.kind==='parse-error')status.append(button('查看源码',()=>{shell.openInspector('source');$('sourceDetails').open=true;$('sourceDetails').scrollIntoView({block:'nearest'});}));
  else{
+  if(readiness.pages)status.append(button('显示第一页示例',()=>applySimulation(applyPage(simulation,pages[0]))));
   status.append(button(readiness.canFill?'打开通道填表':'打开模拟数据',()=>openSimulationFields(readiness.canFill)));
   if(stateSamples.groups.length)status.append(button('一键预览包内示例',()=>stateSamples.first()));
   if(readiness.kind==='missing-buttons')status.append(button('导入按钮模拟 JSON',()=>$('importSimulation').click()));

@@ -1,5 +1,5 @@
 import {parse} from '../core.js';
-import {definitionLayers,documents,globalVariables,record} from './documents.js';
+import {definitionLayers,documents,globalVariables,nestedDefinition,record} from './documents.js';
 import {applyModification} from './modifications.js';
 import {applyVariables,dereference} from './variables.js';
 import {isVanilla} from '../resources.js';
@@ -12,17 +12,19 @@ const ruleList=value=>Array.isArray(value)?value:record(value)?[value]:[];
  * substitute variables. Every output control records where it was written, so editors can find its source.
  */
 export function expandDocument(files,file,{rootName,context={}}={}){
- const {docs}=documents(files);
+ const {docs,index}=documents(files);
  const source=docs.get(file)||parse(new TextDecoder().decode(files.get(file)||new Uint8Array())).data;
  const globals=globalVariables(files),issues=[],origins=new Map(),variableTrace=[],reported=new Set();
  let expanded=0;
  const report=(message,severity,path)=>{const key=message+JSON.stringify(path);if(!reported.has(key)){reported.add(key);issues.push({message,severity,path});}};
 
  // A layer is one written object plus its location. Controls stay wrapped until expansion to keep that location.
- const layerOf=(item)=>({name:item.name,obj:item.obj,namespace:item.namespace,file:item.file,path:[item.name]});
+ const layerOf=(item)=>({name:item.name,obj:item.obj,namespace:item.namespace,file:item.file,path:[item.name],address:item.namespace+'.'+item.name.split('@')[0]});
+ // Packs can change a nested control through a "definition/child" key, so children remember their address.
+ const overrides=(address,originFile)=>address&&index.has(address)?definitionLayers(files,address,originFile).layers.map(layerOf):[];
  function overlay(base,layer,path){
   const {obj}=layer,raw={...base.raw,...obj};let controls=base.controls,owner=base.owner;
-  const wrap=(prefix)=>(value,suffix)=>({value,namespace:layer.namespace,file:layer.file,path:layer.path&&[...layer.path,...prefix,...suffix]});
+  const wrap=(prefix)=>(value,suffix)=>({value,namespace:layer.namespace,file:layer.file,path:layer.path&&[...layer.path,...prefix,...suffix],address:layer.address});
   if(Object.hasOwn(obj,'controls')){
    owner={namespace:layer.namespace,file:layer.file};
    controls=Array.isArray(obj.controls)?obj.controls.map((value,i)=>wrap(['controls'])(value,[i])):undefined;
@@ -90,7 +92,7 @@ export function expandDocument(files,file,{rootName,context={}}={}){
   }
   // Bindings read variables from the control or its ancestors, so only changed values are repeated here.
   for(const [key,v]of Object.entries(vars))if(key.startsWith('$')&&(v!==scope[key]||path.length===1))result[key]=value(v);
-  origins.set(JSON.stringify(path),{file:own.file,template:name.split('@')[1],path:own.path});
+  origins.set(JSON.stringify(path),{file:own.file,template:layers.findLast(layer=>layer.name.includes('@'))?.name.split('@')[1],path:own.path});
   let controls=flat.controls;
   if(!controls&&Object.hasOwn(flat.raw,'controls')){
    let resolved;try{resolved=dereference(flat.raw.controls,vars,globals,new Set(),false);}catch(error){report(error.message,'error',path);}
@@ -99,19 +101,21 @@ export function expandDocument(files,file,{rootName,context={}}={}){
   }
   if(!controls)return result;
   result.controls=result.ignored===true?[]:controls.map((item,i)=>record(item.value)?Object.fromEntries(Object.entries(item.value).map(([key,v])=>{
-   const child=[...path,'controls',i,key];
-   return [key,record(v)?expand([{name:key,obj:v,namespace:item.namespace,file:item.file,path:item.path&&[...item.path,key]}],vars,child,depth+1):v];
+   const child=[...path,'controls',i,key];if(!record(v))return [key,v];
+   const address=item.address&&item.address+'/'+key.split('@')[0];
+   return [key,expand([{name:key,obj:v,namespace:item.namespace,file:item.file,path:item.path&&[...item.path,key],address},...overrides(address,item.file)],vars,child,depth+1)];
   })):item.value);
   return result;
  }
 
  const data=rootName?{namespace:source?.namespace}:{...source};
  for(const [name,obj]of Object.entries(source||{}))if((!rootName||name===rootName)&&record(obj)&&!name.startsWith('$')){
-  const written={name,obj,namespace:source.namespace||'',file,path:[name]};
+  const written={name,obj,namespace:source.namespace||'',file,path:[name],address:(source.namespace||'')+'.'+name.split('@')[0]};
   const {layers}=source.namespace?definitionLayers(files,source.namespace+'.'+name.split('@')[0],file):{layers:[]};
   // The opened definition always takes part, even when an identical one elsewhere represents its pack.
   const stack=layers.length?layers.map(item=>item.file===file?written:layerOf(item)):[written];
   if(!stack.includes(written))stack.push(written);
+  if(name.includes('/')&&source.namespace){const base=nestedDefinition(files,source.namespace,name.split('@')[0],file);if(base)stack.unshift({...base,address:written.address});}
   data[name]=expand(stack,applyVariables(context,source,{globals}),[name],0);
  }
  return {data,issues,origins,variableTrace};

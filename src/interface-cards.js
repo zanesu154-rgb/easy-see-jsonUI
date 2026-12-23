@@ -8,6 +8,7 @@ import {texturePath} from './runtime.js';
 import {textureInfo} from './texture-style.js';
 import {nineSlice,sliceRects} from './engine/nine-slice.js';
 import {languageTexts} from './engine/language.js';
+import {packContent} from './container-samples.js';
 import {nodeContains,screenLabel} from './navigation.js';
 
 export function cardAnalysis(files,screen,simulation,route){
@@ -20,14 +21,15 @@ export function cardAnalysis(files,screen,simulation,route){
   const scene=layoutScene(ns,rootId,{width:640,height:360,simulation,mode:'preview',texts:languageTexts(files)}),presentation=presentScene(ns,scene);
   let issues=sceneIssues({parsed:{data:resolved.data},resolved,ns,runtime:scene.runtime,files,file:screen.file,rootName:screen.node.name,layoutIssues:scene.issues});
   if(route)issues=issues.filter(issue=>!issue.path&&!issue.paths?.length||(issue.paths||[issue.path]).some(path=>path.every((part,i)=>route.node.path[i]===part)||route.node.path.every((part,i)=>path[i]===part)));
-  return {scene,presentation,issues};
+  const content=route?.kind==='container'?packContent(ns,resolved.origins,screen.node.name):null;
+  return {scene,presentation,issues,content};
 }
 
 // A local layout overview, not a second editor renderer. Selection always opens
 // the full fidelity canvas. No imported scripts or remote image URLs are run.
 async function thumbnail(canvas,files,screen,simulation,route,isActive=()=>true){
   if(!isActive())return;
-  const {scene,presentation,issues}=cardAnalysis(files,screen,simulation,route);
+  const {scene,presentation,issues,content}=cardAnalysis(files,screen,simulation,route);
   const context=canvas.getContext('2d');context.fillStyle='#252c38';context.fillRect(0,0,320,180);context.scale(.5,.5);
   const visual=[...presentation].filter(([id,item])=>item.visible&&item.opacity>0&&item.rect.w>0&&item.rect.h>0&&['image','label','button'].includes(scene.runtime.get(id)?.type)).map(([,item])=>item.rect);
   if(visual.length){
@@ -53,7 +55,9 @@ async function thumbnail(canvas,files,screen,simulation,route,isActive=()=>true)
     }
     context.restore();
   }
-  return {total:scene.total,issues:issues.length,visible:[...presentation.values()].filter(p=>p.visible).length};
+  const visible=[...presentation].filter(([id,item])=>item.visible&&item.opacity>0&&(!content||content.has(id))&&['image','label','button','custom'].includes(scene.runtime.get(id)?.type)).length;
+  // Values that only the running game provides are not problems in the pack.
+  return {total:scene.total,issues:issues.filter(issue=>!['vanilla-runtime','container-runtime'].includes(issue.category)).length,visible};
 }
 
 const generations=new WeakMap(),observers=new WeakMap();
