@@ -11,7 +11,8 @@ export function moveUp(order,index){const next=[...order];if(index>0)[next[index
 
 // Behaviour packs never override UI, so only packs with UI, textures or fonts are listed.
 export function orderedPacks(files){
- const visual=new Set([...files.keys()].filter(path=>!isVanilla(path)&&/(^|\/)(ui|textures|font)\//.test(path)).map(path=>packRoot(files,path)));
+ const visual=new Set([...files.keys()].filter(path=>!isVanilla(path)).map(path=>[path,packRoot(files,path)])
+  .filter(([path,root])=>/^(ui|textures|font)\//.test(root?path.slice(root.length+1):path)).map(([,root])=>root));
  return packStack(files).filter(root=>visual.has(root));
 }
 

@@ -81,7 +81,7 @@ test('pack order decides which override and texture win',()=>{
 });
 
 test('the order list leaves out behaviour packs',()=>{
- const files=pack({'BP/manifest.json':{},'BP/texts/zh_CN.lang':'a=b','BP/items/i.json':{},'RP/manifest.json':{},'RP/ui/x.json':{namespace:'x'},'Q/manifest.json':{},'Q/ui/y.json':{namespace:'y'}});
+ const files=pack({'BP/manifest.json':{},'BP/texts/zh_CN.lang':'a=b','BP/scripts/ui/chest.js':'x','RP/manifest.json':{},'RP/ui/x.json':{namespace:'x'},'Q/manifest.json':{},'Q/ui/y.json':{namespace:'y'}});
  assert.deepEqual(orderedPacks(files),['RP','Q']);assert.deepEqual(moveUp(['RP','Q'],1),['Q','RP']);
 });
 
