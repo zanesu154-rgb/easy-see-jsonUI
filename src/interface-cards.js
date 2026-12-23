@@ -5,7 +5,8 @@ import {layoutScene} from './layout.js';
 import {presentScene} from './scene-presentation.js';
 import {sceneIssues} from './diagnostics.js';
 import {texturePath} from './runtime.js';
-import {textureInfo} from './texture-style.js';
+import {tintFilter} from './tint.js';
+import {textureInfo,textureRegion} from './texture-style.js';
 import {nineSlice,sliceRects} from './engine/nine-slice.js';
 import {languageTexts} from './engine/language.js';
 import {packContent} from './container-samples.js';
@@ -47,7 +48,7 @@ async function thumbnail(canvas,files,screen,simulation,route,isActive=()=>true)
     if(obj.type==='image'&&!pathCache.has(obj.texture))pathCache.set(obj.texture,texturePath(files,screen.file,obj.texture));
     const path=obj.type==='image'&&pathCache.get(obj.texture);
     if(path){
-      try{const image=await imageFor(path);context.imageSmoothingEnabled=false;const info=textureInfo(files,path),slice=nineSlice(info.metadata,info.dimensions,obj);if(slice)for(const part of sliceRects(slice,info.dimensions,r.w,r.h))context.drawImage(image,part.sx,part.sy,part.sw,part.sh,r.x+part.x,r.y+part.y,part.w,part.h);else context.drawImage(image,r.x,r.y,r.w,r.h);}catch{}
+      try{const image=await imageFor(path);context.imageSmoothingEnabled=false;context.filter=tintFilter(obj.color)||'none';const info=textureInfo(files,path),region=textureRegion(obj),slice=nineSlice(info.metadata,info.dimensions,obj);if(region)context.drawImage(image,...region,r.x,r.y,r.w,r.h);else if(slice)for(const part of sliceRects(slice,info.dimensions,r.w,r.h))context.drawImage(image,part.sx,part.sy,part.sw,part.sh,r.x+part.x,r.y+part.y,part.w,part.h);else context.drawImage(image,r.x,r.y,r.w,r.h);}catch{}
     }else if(['panel','screen','button'].includes(obj.type)){context.strokeStyle=obj.type==='button'?'#8bbda5':'#526575';context.strokeRect(r.x,r.y,r.w,r.h);}
     if(scene.textLayouts.has(id)){
       const layout=scene.textLayouts.get(id);context.font='8px sans-serif';context.fillStyle=item.color?`rgb(${item.color.map(c=>c*255).join(',')})`:'#e3e8ef';context.textBaseline='top';

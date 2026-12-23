@@ -37,6 +37,17 @@ export function layoutScene(ns, rootId, {width,height,form,simulation = {},mode 
   const siblingExtent=(n,axis,previous)=>Math.max(0,...(children.get(n.parent?.id)||[])
     .filter(other=>other!==n&&!runtime.get(other.id)._layoutHidden&&!usesUnit(runtime.get(other.id).size?.[axis],'%sm'))
     .map(other=>previous.get(other.id)?.[axis?'h':'w']||0));
+  // A scroll box covers the same share of its track as the view port does of the content.
+  const scrollParts=new Map();
+  const scrollShare=(n,previous)=>{
+    if(!scrollParts.has(n.id)){
+      let view=n.parent;while(view&&runtime.get(view.id)?.type!=='scroll_view')view=view.parent;
+      const find=name=>{const queue=[...(view&&children.get(view.id)||[])];while(name&&queue.length){const next=queue.shift();if(next.name.split('@')[0]===name)return next.id;queue.push(...(children.get(next.id)||[]));}};
+      const own=view?runtime.get(view.id):{};scrollParts.set(n.id,[find(own.scroll_view_port),find(own.scroll_content)]);
+    }
+    const [port,content]=scrollParts.get(n.id).map(id=>previous.get(id)?.h);
+    return port&&content>port?port/content:1;
+  };
   function measure(n,pw,ph,previous,fill) {
     const o=runtime.get(n.id);
     if(!o||o._layoutHidden)return {w:0,h:0};
@@ -58,6 +69,7 @@ export function layoutScene(ns, rootId, {width,height,form,simulation = {},mode 
     const autoH=o.type==='label'&&(dims[1]==='default'||dims[1]===undefined);
     if(autoW)w=labelExtent(n,o,dimension(o.max_size?.[0],pw,Infinity)).w;
     w=constrain(o,0,w,pw);
+    if(o.type==='scrollbar_box')h*=scrollShare(n,previous);
     if(autoH)h=labelExtent(n,o,w).h;
     h=constrain(o,1,h,ph);
     const kids=(children.get(n.id)||[]).filter(c=>!runtime.get(c.id)._layoutHidden);
