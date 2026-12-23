@@ -6,6 +6,8 @@ import {officialIndex} from './official-index.js';
 
 export const OFFICIAL_REF=officialIndex.ref;
 export const officialCache=new ResourceCache(OFFICIAL_REF);
+// The path index only lists UI and textures; the pinned reference also provides this language file.
+const TEXTS=['texts/zh_CN.lang'];
 const ROOTS=[`https://raw.githubusercontent.com/Mojang/bedrock-samples/${OFFICIAL_REF}/resource_pack/`,`https://cdn.jsdelivr.net/gh/Mojang/bedrock-samples@${OFFICIAL_REF}/resource_pack/`];
 
 async function download(path,fetcher,cache,stats) {
@@ -23,7 +25,8 @@ async function download(path,fetcher,cache,stats) {
 
 export async function loadOfficial(project,{fetcher=fetch,progress=()=>{},index=officialIndex,simulation={},extraTextures=[],fontPages=[],cache=officialCache}={}) {
   const available=new Set(index.paths),overridden=projectResourcePaths(project),skipped=new Set();
-  const resources=new Map(),failed=[],queue=new Set(['ui/_global_variables.json','ui/ui_common.json','ui/ui_template_buttons.json','ui/server_form.json']);
+  if(index===officialIndex)TEXTS.forEach(path=>available.add(path));
+  const resources=new Map(),failed=[],queue=new Set(['ui/_global_variables.json','ui/ui_common.json','ui/ui_template_buttons.json','ui/server_form.json',...TEXTS]);
   const addNamespace=ns=>{for(const path of available)if(path.startsWith('ui/')&&(path.endsWith('/'+ns+'.json')||path==='ui/ui_'+ns+'.json'))queue.add(path);};
   const addTexture=value=>{
     if(typeof value!=='string'||!/^textures\/[\w/.-]+$/.test(value))return;
@@ -47,7 +50,7 @@ export async function loadOfficial(project,{fetcher=fetch,progress=()=>{},index=
   const stats={cached:0,downloaded:0};
   const done=new Set();let attempted=0;
   while(true) {
-    for(const path of queue)if((overridden.has(path)&&!path.startsWith('ui/'))||project.has(VANILLA+path)){done.add(path);skipped.add(path);}
+    for(const path of queue)if((overridden.has(path)&&!/^(ui|texts)\//.test(path))||project.has(VANILLA+path)){done.add(path);skipped.add(path);}
     const batch=[...queue].filter(path=>!done.has(path)&&available.has(path)).slice(0,Math.min(4,160-attempted));
     if(!batch.length)break;
     attempted+=batch.length;

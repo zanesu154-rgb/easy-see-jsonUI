@@ -31,7 +31,7 @@ export class EditorShell{
   group('编辑',[old.undo,old.redo]);
   actions.append(this.playerButton,importButton,exportButton,this.menu);header.replaceChildren(info,this.modeButtons,actions);
   const resourceDialog=element('dialog');resourceDialog.id='resourceDialog';resourceDialog.setAttribute('aria-labelledby','resourceTitle');const title=element('h2','原版资源、字体与缓存');title.id='resourceTitle';resourceDialog.append(title,$('vanillaStatus'));
-  const resources=element('div',undefined,'resource-actions');for(const id of ['vanilla','vanillaZip','vanillaFolder'])resources.append(old[id]);resourceDialog.append(resources);
+  const resources=element('div',undefined,'resource-actions');for(const id of ['vanilla','vanillaZip','vanillaFolder'])resources.append(old[id]);resourceDialog.append(resources);const packOrder=element('section');packOrder.id='packOrder';packOrder.hidden=true;resourceDialog.append(packOrder);
   const fonts=element('div');fonts.id='fontTools';for(const id of ['importFont','resetFont','fontStatus'])fonts.append($(id));resourceDialog.append(fonts);
   const cache=[...document.querySelectorAll('.bottom>details')].find(node=>node.querySelector('summary')?.textContent==='字体与原版缓存');if(cache){cache.open=true;resourceDialog.append(cache);}
   resourceDialog.append(element('small','文件在本机处理 · 第五阶段看 / 改视图'),action('关闭',()=>resourceDialog.close(),'closeResources'));document.body.append(resourceDialog);this.resourceDialog=resourceDialog;resourceDialog.addEventListener('close',()=>this.menu.querySelector('summary').focus());

@@ -6,6 +6,7 @@ import {presentScene,clipInsets} from './scene-presentation.js';
 import {textureResource} from './resources.js';
 import {textureStyle} from './texture-style.js';
 import {fontMetrics} from './font.js';
+import {languageTexts} from './engine/language.js';
 import {paintGameText} from './text-layout.js';
 import {compileAnimations,animateScene} from './animations.js';
 
@@ -18,7 +19,7 @@ export class Comparison {
   this.dispose();if(!rootName)return;
   for(const device of [{label:'电脑 1080p · GUI 3×',width:640,height:360,pocket:false},{label:'手机 1280×720 · GUI 最大 4×',width:320,height:180,pocket:true}]){
    const sim=comparisonSimulation(simulation,device.pocket),resolved=resolveScene(files,file,sim,rootName),instances=instantiateCollections(resolved.data,files,file,sim,form,{rootName,previewFactory:true}),ns=nodes(instances.data).filter(n=>n.path[0]===rootName);
-   const scene=layoutScene(ns,JSON.stringify([rootName]),{width:device.width,height:device.height,simulation:sim,form,mode:'preview',measureText:font.measure}),animations=compileAnimations(files,file,ns,scene.runtime,{event});
+   const scene=layoutScene(ns,JSON.stringify([rootName]),{width:device.width,height:device.height,simulation:sim,form,mode:'preview',measureText:font.measure,texts:languageTexts(files)}),animations=compileAnimations(files,file,ns,scene.runtime,{event});
    const card=document.createElement('section');card.className='comparison-card';card.dataset.device=device.pocket?'pocket':'desktop';
    const heading=document.createElement('strong');heading.textContent=device.label;card.append(heading);
    const status=document.createElement('small');status.className='comparison-status';card.append(status);

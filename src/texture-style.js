@@ -1,5 +1,6 @@
 import {cached} from './cache.js';
 import {parse} from './core.js';
+import {nineSlice} from './engine/nine-slice.js';
 
 export function imageDimensions(bytes) {
   if(bytes?.length>=24&&bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71){const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);return [v.getUint32(16),v.getUint32(20)];}
@@ -7,16 +8,20 @@ export function imageDimensions(bytes) {
   return null;
 }
 
+const sides=(values,unit='')=>(values.every(value=>value===values[0])?[values[0]]:values).map(value=>value+unit).join(' ');
+export function textureInfo(files,path){return cached(files,'texture-info:'+path,()=>({dimensions:imageDimensions(files.get(path)),metadata:parse(new TextDecoder().decode(files.get(path.replace(/\.(png|jpe?g)$/i,'.json'))||new Uint8Array())).data}));}
+
 export function textureStyle(files,path,obj,rect,url) {
-  const info=cached(files,'texture-info:'+path,()=>({dimensions:imageDimensions(files.get(path)),metadata:parse(new TextDecoder().decode(files.get(path.replace(/\.(png|jpe?g)$/i,'.json'))||new Uint8Array())).data}));
+  const info=textureInfo(files,path),slice=nineSlice(info.metadata,info.dimensions,obj);
   const style={backgroundImage:`url("${url}")`,backgroundSize:'100% 100%',backgroundRepeat:'no-repeat',imageRendering:'pixelated'};
   if(Array.isArray(obj.uv)&&Array.isArray(obj.uv_size)&&info.dimensions&&obj.uv_size.every(v=>typeof v==='number'&&v>0)) {
     const sx=rect.w/obj.uv_size[0],sy=rect.h/obj.uv_size[1];
     style.backgroundSize=`${info.dimensions[0]*sx}px ${info.dimensions[1]*sy}px`;
     style.backgroundPosition=`${-obj.uv[0]*sx}px ${-obj.uv[1]*sy}px`;
-  } else if(typeof info.metadata?.nineslice_size==='number'&&info.metadata.nineslice_size>0) {
-    const edge=info.metadata.nineslice_size;
-    Object.assign(style,{backgroundImage:'none',borderImageSource:`url("${url}")`,borderImageSlice:`${edge} fill`,borderImageWidth:`${edge}px`,borderImageRepeat:'stretch'});
+  } else if(slice) {
+    // Slices are cut in image pixels but drawn in GUI units, so high-resolution textures keep thin borders.
+    const {insets:[left,top,right,bottom],scale:[sx,sy]}=slice;
+    Object.assign(style,{backgroundImage:'none',borderImageSource:`url("${url}")`,borderImageSlice:sides([top*sy,right*sx,bottom*sy,left*sx])+' fill',borderImageWidth:sides([top,right,bottom,left],'px'),borderImageRepeat:slice.tiled?'repeat':'stretch'});
   }
   return style;
 }
