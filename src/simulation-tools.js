@@ -22,7 +22,8 @@ export function expressionSources(obj){
  const expand=(tree,aliases)=>{if(!tree)return tree;if(tree.type==='ref'&&aliases.has(tree.value))return aliases.get(tree.value);if(tree.type==='binary')return {...tree,left:expand(tree.left,aliases),right:expand(tree.right,aliases)};if(tree.type==='unary')return {...tree,value:expand(tree.value,aliases)};return tree;};
  function walk(value,path=[],parent=new Map()){
   if(!value||typeof value!=='object')return;
-  const aliases=new Map(parent);
+  // Most controls add no names of their own and share their parent's.
+  const aliases=Array.isArray(value.bindings)&&value.bindings.length?new Map(parent):parent;
   for(const binding of Array.isArray(value.bindings)?value.bindings:[]){
    if(!binding||typeof binding!=='object')continue;
    if(binding.binding_name_override&&binding.binding_name)aliases.set(binding.binding_name_override,aliases.get(binding.binding_name)||{type:'ref',value:binding.binding_name});
@@ -57,8 +58,14 @@ export function texturePatterns(obj,files,{sources}={}){
  }
  return [...found.values()];
 }
+// Resolved screens are never changed in place, and a full redraw asks for the same one several times.
+const inferred=new WeakMap();
 export function inferChannels(obj,files=new Map()){
- const channels=new Map(),patterns=texturePatterns(obj,files);
+ const known=inferred.get(obj);if(known?.files===files&&known.size===files.size)return known.result;
+ const result=readChannels(obj,files);if(obj&&typeof obj==='object')inferred.set(obj,{files,size:files.size,result});return result;
+}
+function readChannels(obj,files){
+ const sources=expressionSources(obj),channels=new Map(),patterns=texturePatterns(obj,files,{sources});
  const get=channel=>{if(!channels.has(channel))channels.set(channel,{channel,prefixes:new Set(),ranges:[],characters:new Map(),cuts:new Set([0])});return channels.get(channel);};
  function walk(node){
   if(!node)return;
@@ -75,7 +82,7 @@ export function inferChannels(obj,files=new Map()){
   }
   if(node.left)walk(node.left);if(node.right)walk(node.right);if(node.type==='unary')walk(node.value);
  }
- for(const {tree}of expressionSources(obj))walk(tree);
+ for(const {tree}of sources)walk(tree);
  const result=[];
  for(const info of channels.values())for(const prefix of info.prefixes){
   const start=prefix.length,characters=[...info.characters].filter(([pos])=>pos>=start).sort(([a],[b])=>a-b),runs=[];

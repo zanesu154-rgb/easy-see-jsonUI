@@ -15,7 +15,7 @@ export function sceneIssues({parsed,resolved,ns,runtime,files,file,rootName,layo
   if(parsed.error)return [{message:parsed.error,severity:'error',count:1,paths:[]}];
   if(parsed.data!==undefined&&(!parsed.data||typeof parsed.data!=='object'||Array.isArray(parsed.data)))return [{message:'JSON UI 顶层必须为对象。',severity:'error',count:1,paths:[]}];
   const data=rootName?{[rootName]:resolved.data[rootName]}:resolved.data;
-  const resources=new Map();const issues=diagnose(data,[...files.keys()],{runtime:true}).filter(i=>!i.message.includes('继承引用尚未展开')&&!i.message.includes('贴图未在导入文件中找到')).filter(i=>!i.message.startsWith('尚未支持预览控件类型')||runtime.has(JSON.stringify(i.path))&&!runtime.get(JSON.stringify(i.path))._layoutHidden);
+  const resources=new Map();const issues=diagnose(data,[],{runtime:true}).filter(i=>!i.message.includes('继承引用尚未展开')).filter(i=>!i.message.startsWith('尚未支持预览控件类型')||runtime.has(JSON.stringify(i.path))&&!runtime.get(JSON.stringify(i.path))._layoutHidden);
   for(const n of ns) {
     if(rootName&&n.path[0]!==rootName)continue;
     const o=runtime.get(n.id);if(!o||o._layoutHidden||o._collectionMissing)continue;
