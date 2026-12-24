@@ -30,8 +30,8 @@ export function textureStyle(files,path,obj,rect,url) {
     style.backgroundPosition=`${-region[0]*sx}px ${-region[1]*sy}px`;
   } else if(slice) {
     // Slices are cut in image pixels but drawn in GUI units, so high-resolution textures keep thin borders.
-    const {insets:[left,top,right,bottom],scale:[sx,sy]}=slice;
-    Object.assign(style,{backgroundImage:'none',borderImageSource:`url("${url}")`,borderImageSlice:sides([top*sy,right*sx,bottom*sy,left*sx])+' fill',borderImageWidth:sides([top,right,bottom,left],'px'),borderImageRepeat:slice.tiled?'repeat':'stretch'});
+    const {insets:[left,top,right,bottom],cuts:[cutLeft,cutTop,cutRight,cutBottom]}=slice;
+    Object.assign(style,{backgroundImage:'none',borderImageSource:`url("${url}")`,borderImageSlice:sides([cutTop,cutRight,cutBottom,cutLeft])+' fill',borderImageWidth:sides([top,right,bottom,left],'px'),borderImageRepeat:slice.tiled?'repeat':'stretch'});
   }
   return style;
 }

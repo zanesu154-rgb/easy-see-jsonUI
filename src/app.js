@@ -24,6 +24,7 @@ import {editValue,sourceInput} from './source-edit.js';
 import {EditSession,isEditorFile} from './edit-session.js';
 import {lineChanges,decodeText} from './export-diff.js';
 import {presentScene,clipInsets,pointInRect} from './scene-presentation.js';
+import {scrollViews,scrolledRects,scrollViewAt,clampScroll} from './scroll.js';
 import {PreviewFont} from './preview-font.js';
 import {collectionStats} from './collection-stats.js';
 import {paintGameText} from './text-layout.js';
@@ -65,7 +66,7 @@ let showHudExamples=true, projectName='', dependencyNames=[];
 let playerPreviewTimer=0,playerPreviewGeneration=0,playerPreviewNeeded=false,lastPlayerEntry='';
 let sceneInfo=null,currentInstances=null,currentResolved=null,previewSceneKey='';
 let sceneNodes=[],navigationOrigin=null,lastPick=null,homeVisible=false,homeModel=null,sidebarModel=null,lastIssues=[];
-const $=id=>document.getElementById(id);let files=new Map(),current='',selection='',history=[],future=[],urls=[],expanded=new Set(),mode='preview',activeForm=null,simulation={},runtimeNodes=new Map(),appendImport=false;
+const $=id=>document.getElementById(id);let files=new Map(),current='',selection='',history=[],future=[],expanded=new Set(),mode='preview',activeForm=null,simulation={},runtimeNodes=new Map(),appendImport=false;
 const shell=new EditorShell({onMode:workspaceModeChanged,onInspect:()=>renderStudio(),onHudExamples:enabled=>{
  showHudExamples=enabled;
  homeModel=null;sidebarModel=null;
@@ -73,11 +74,11 @@ const shell=new EditorShell({onMode:workspaceModeChanged,onInspect:()=>renderStu
 },onPlayer:()=>{if(scriptRuntime.playing){scriptRuntime.playing=false;scriptRuntime.stateMessage='已暂停脚本，修改状态后会重新预览。';scriptRuntime.update();}}});
 let applyingSample=false;
 const stateSamples=new StateSampleControls($('stateSamples'),{onApply:(value,options)=>{applyingSample=true;try{applySimulation(value);if(options.restoreDraft!==undefined)$('simulation').value=options.restoreDraft;}finally{applyingSample=false;}},onError:toast,getDraft:()=>$('simulation').value});
-let runtimeForm=null,runtimeHud=null,runtimeBase=null,runtimeReturn=null,runtimePending=false,runtimeDisplayKey='',runtimeTick=0,runtimeVisualKey='',runtimeSceneTick=0;
+let runtimeOpen=false,runtimeForm=null,runtimeContainer=null,runtimeHud=null,runtimeBase=null,runtimeReturn=null,runtimePending=false,runtimeDisplayKey='',runtimeTick=0,runtimeVisualKey='',runtimeSceneTick=0;
 const scriptRuntime=new ScriptControls($('scriptRuntime'),{
  onOutput:receiveScriptOutput,onSource:showScript,statusBar:$('scriptRunStatus'),getWorking:entry=>playerSaves.current(entry),onSnapshot:rememberPlayerState,
  onStart:()=>{runtimeBase={simulation:structuredClone(simulation),mode,activeForm,current,selection,homeVisible,navigationOrigin,draft:$('simulation').value,animation:$('animationEnabled').checked,dual:$('dualPreview').checked};playback.pause();$('dualPreview').checked=false;runtimeTick=0;runtimeVisualKey='';runtimeSceneTick=0;runtimeDisplayKey='';},
- onStop:()=>{clearTimeout(playerPreviewTimer);playerPreviewGeneration++;playerPreviewNeeded=false;playerPreviews.stop();if(playerPreviews.cache.status==='loading')playerPreviews.invalidate('idle');runtimeForm=null;runtimeHud=null;runtimeReturn=null;runtimeDisplayKey='';renderRuntimeForm($('scriptFormView'),null);if(runtimeBase){simulation=runtimeBase.simulation;mode=shell.mode==='edit'?'edit':'preview';activeForm=runtimeBase.activeForm;if(files.has(runtimeBase.current)){current=runtimeBase.current;selection=runtimeBase.selection;homeVisible=runtimeBase.homeVisible;navigationOrigin=runtimeBase.navigationOrigin;}const draft=runtimeBase.draft;playback.releaseScript();$('animationEnabled').checked=runtimeBase.animation;$('dualPreview').checked=runtimeBase.dual;runtimeBase=null;$('mode').value=mode;document.body.dataset.mode=mode;syncSimulation();$('simulation').value=draft;render();}}
+ onStop:()=>{clearTimeout(playerPreviewTimer);playerPreviewGeneration++;playerPreviewNeeded=false;playerPreviews.stop();if(playerPreviews.cache.status==='loading')playerPreviews.invalidate('idle');runtimeForm=null;runtimeContainer=null;runtimeHud=null;runtimeReturn=null;runtimeDisplayKey='';renderRuntimeForm($('scriptFormView'),null);if(runtimeBase){simulation=runtimeBase.simulation;mode=shell.mode==='edit'?'edit':'preview';activeForm=runtimeBase.activeForm;if(files.has(runtimeBase.current)){current=runtimeBase.current;selection=runtimeBase.selection;homeVisible=runtimeBase.homeVisible;navigationOrigin=runtimeBase.navigationOrigin;}const draft=runtimeBase.draft;playback.releaseScript();$('animationEnabled').checked=runtimeBase.animation;$('dualPreview').checked=runtimeBase.dual;runtimeBase=null;$('mode').value=mode;document.body.dataset.mode=mode;syncSimulation();$('simulation').value=draft;render();}}
 });
 shell.attachRuntime(scriptRuntime);
 const playerPreviews=new PlayerPreviewCatalog(cache=>{const entry=scriptRuntime.entry,work=playerSaves.current(entry);if(cache.status==='ready'&&work){playerSaves.setWorking(entry,work.state,{...work,previews:cache});for(const save of playerSaves.entries)if(save.entry===entry&&playerStateSignature(save.state)===playerStateSignature(work.state))save.previews=structuredClone(cache);}homeModel=null;sidebarModel=null;if(files.size){renderHome();renderViewNavigation();}});
@@ -91,11 +92,14 @@ function playerWorkExtra(work={}){const {state,...extra}=work;return extra;}
 function rememberPlayerState(entry,message){
  if(message.type!=='snapshot')return;const previous=playerSaves.current(entry),sourceHash=scriptRuntime.sourceHash,oldState=previous?.state;
  const extra={...playerWorkExtra(previous),sourceHash,action:scriptRuntime.lastAction||previous?.action||null,observations:mergeObservations(previous?.sourceHash===sourceHash?previous?.observations:[],message.reads),reopenOnStart:false};
- const changed=oldState&&playerStateSignature(oldState)!==playerStateSignature(message.state);if(changed){delete extra.previews;playerPreviewNeeded=true;playerPreviews.invalidate('loading');}
+ const changed=oldState&&playerStateSignature(oldState)!==playerStateSignature(message.state);if(changed){delete extra.previews;playerPreviewNeeded=true;}
+ // Every click in an open chest changes the inventory. Redraw the thumbnails once, after it is closed.
+ if(message.container){playerSaves.setWorking(entry,message.state,extra);return;}
+ if(playerPreviewNeeded){playerPreviews.invalidate('loading');schedulePlayerPreviews();}
  playerSaves.setWorking(entry,message.state,extra);
  if(!scriptRuntime.pendingReopen&&['refresh','start'].includes(message.operation))schedulePlayerPreviews();
 }
-function schedulePlayerPreviews(){playerPreviewNeeded=true;clearTimeout(playerPreviewTimer);const generation=++playerPreviewGeneration;playerPreviewTimer=setTimeout(()=>{if(generation===playerPreviewGeneration&&scriptRuntime.running&&scriptRuntime.initialized&&!scriptRuntime.busy){const work=playerSaves.current(playerEntry());if(work){playerPreviewNeeded=false;playerPreviews.generate(scriptRuntime,work.state);}}},150);}
+function schedulePlayerPreviews(){playerPreviewNeeded=true;if(scriptRuntime.snapshot?.container)return;clearTimeout(playerPreviewTimer);const generation=++playerPreviewGeneration;playerPreviewTimer=setTimeout(()=>{if(generation===playerPreviewGeneration&&scriptRuntime.running&&scriptRuntime.initialized&&!scriptRuntime.busy){const work=playerSaves.current(playerEntry());if(work){playerPreviewNeeded=false;playerPreviews.generate(scriptRuntime,work.state);}}},150);}
 function invalidatePlayerPreviews(){playerPreviewNeeded=true;clearTimeout(playerPreviewTimer);playerPreviewGeneration++;playerPreviews.invalidate(scriptRuntime.running?'loading':'idle');}
 function applyPlayerState(input){
  const state=normalizePlayerState(input),entry=playerEntry();if(!entry)throw Error('请先导入行为包');if(scriptRuntime.busy)throw Error('请等待当前脚本操作完成');
@@ -121,18 +125,36 @@ function receiveScriptOutput(message){
  if(message.type==='form')runtimeForm=message.form;
  if(message.type==='formClosed')runtimeForm=null;
  if(message.type==='hud')runtimeHud={title:message.title,subtitle:message.subtitle,actionbar:message.actionbar,messages:message.messages};
- if(message.type==='snapshot'){if(message.reset){runtimeDisplayKey='';runtimeVisualKey='';renderRuntimeForm($('scriptFormView'),null);}runtimeForm=message.form;runtimeHud=message.hud;runtimeTick=message.tick;}
+ if(message.type==='snapshot'){if(message.reset){runtimeDisplayKey='';runtimeVisualKey='';renderRuntimeForm($('scriptFormView'),null);}runtimeForm=message.form;runtimeContainer=runtimeItems(message.container);runtimeHud=message.hud;runtimeTick=message.tick;}
  if(runtimePending)return;runtimePending=true;requestAnimationFrame(()=>{runtimePending=false;if(scriptRuntime.running){paintScriptOutput();if(!homeVisible&&shell.mode==='view')playback.followScript(runtimeTick/20);}});
 }
+// Snapshots come from imported code; keep only the plain fields the canvas uses.
+function runtimeItems(value){
+ if(!value||!Array.isArray(value.items))return null;
+ return {title:String(value.title??''),items:value.items.slice(0,2048).map(item=>item?{name:String(item.name??''),count:Number.isInteger(item.count)&&item.count>0?item.count:1}:null)};
+}
+function runtimeContainerRoute(){
+ const routes=model().routes.filter(route=>route.kind==='container'),title=runtimeContainer.title,root=JSON.parse(selection||'[]')[0];
+ const matches=routes.filter(route=>route.sample===title);
+ return matches.find(route=>route.screen.file===current&&route.node.path[0]===root)||matches[0]||routes.find(route=>route.sample==='普通箱子');
+}
 function paintScriptOutput(){
- const key=JSON.stringify([runtimeForm,runtimeHud]);if(key===runtimeDisplayKey)return;runtimeDisplayKey=key;
- if(runtimeForm&&!runtimeReturn)runtimeReturn={current,selection,homeVisible,navigationOrigin,simulation,activeForm};
+ const key=JSON.stringify([runtimeForm,runtimeContainer,runtimeHud]);if(key===runtimeDisplayKey)return;runtimeDisplayKey=key;
+ const shown=runtimeForm||runtimeContainer;
+ if(shown&&!runtimeReturn)runtimeReturn={current,selection,homeVisible,navigationOrigin,simulation,activeForm};
  mode=shell.mode==='edit'?'edit':'preview';$('mode').value=mode;document.body.dataset.mode=mode;activeForm=null;
- if(runtimeForm)homeVisible=false;
+ if(shown)homeVisible=false;
  const bindings={...simulation.bindings};for(const name of ['#title_text','#body_text','#form_text','#text','#hud_title_text_string','#hud_subtitle_text_string','#hud_actionbar_text_string'])delete bindings[name];
  simulation={...simulation,bindings,title:runtimeHud?.title||'',subtitle:runtimeHud?.subtitle||'',actionbar:runtimeHud?.actionbar||'',formTitle:runtimeForm?.title||'',formBody:runtimeForm?.body||'',formButtons:runtimeForm?.buttons||[],chatMessages:runtimeHud?.messages||[]};
  const route=runtimeForm?.kind==='action'&&routeForTitle(model(),runtimeForm.title);
  if(route){const selectedPath=JSON.parse(selection||'[]');if(current!==route.screen.file||!route.node.path.every((part,index)=>selectedPath[index]===part))selection=route.node.id;current=route.screen.file;navigationOrigin=null;}
+ else if(!runtimeForm&&runtimeContainer){
+  const target=runtimeContainerRoute(),{containerSample,...rest}=simulation;
+  if(!runtimeOpen)scrollChoices.clear();runtimeOpen=true;
+  simulation={...rest,containerTitle:runtimeContainer.title,containerItems:runtimeContainer.items};
+  if(target){current=target.screen.file;selection=target.node.id;navigationOrigin=null;expanded.add(target.screen.id);}
+  else toast('脚本打开了箱子，但资源包里没有找到对应的箱子界面。');
+ }
  else if(!runtimeForm){
   const last=runtimeHud?.messages?.at(-1)?.text;
   if(last)simulation.bindings['#text']=last;
@@ -157,9 +179,9 @@ function paintScriptOutput(){
    }
   }
  }
- if(!runtimeForm)runtimeReturn=null;
+ if(!shown)runtimeReturn=null;if(!runtimeContainer)runtimeOpen=false;
  const visualKey=JSON.stringify([current,JSON.parse(selection||'[]')[0],runtimeForm?.id,runtimeForm?null:[runtimeHud?.title,runtimeHud?.subtitle,runtimeHud?.actionbar]]);if(visualKey!==runtimeVisualKey){runtimeVisualKey=visualKey;runtimeSceneTick=runtimeTick;}simulation.runtimeSceneTick=runtimeSceneTick;
- syncSimulation();render();
+ syncSimulation();renderPicture();
  const custom=runtimeForm?.kind==='action'&&route&&route.kind!=='fallback'&&route.sample!==undefined&&$('canvas').querySelectorAll('.control').length>1;
  renderRuntimeForm($('scriptFormView'),runtimeForm&&!custom?runtimeForm:null,response=>scriptRuntime.respond(response));
  if(runtimeForm)$('screenName').textContent=stripFormatting(runtimeForm.title)+' · 脚本运行';
@@ -176,7 +198,17 @@ function updateProjectLabel(){
  label.title=[projectName,...dependencyNames].join('\n');
 }
 function snapshot(){return {projectName,dependencyNames,files:new Map(files),current,selection,editing:editSession.snapshot(),presets:presets.text(),playerSaves:playerSaves.text()}}function restore(s){scriptRuntime.stop();projectName=s.projectName;dependencyNames=s.dependencyNames;updateProjectLabel();files=sweepOfficial(s.files,officialStore).files;current=s.current;selection=s.selection;editSession.restore(s.editing);syncPackOrder();presets.load(s.presets);playerSaves.load(s.playerSaves||{version:1,saves:[]});invalidatePlayerPreviews();scriptRuntime.setFiles(files);render()}function record(){invalidate(files);history.push(snapshot());if(history.length>50)history.shift();future=[]}
-function data(){return parse(text(files.get(current)||new Uint8Array()))}
+// The open file is read many times per render; every edit replaces its bytes, so they identify the result.
+let parsedFile=null;
+function data(){const source=files.get(current);if(parsedFile?.file!==current||parsedFile.source!==source)parsedFile={file:current,source,result:parse(text(source||new Uint8Array()))};return parsedFile.result;}
+// Textures keep one address while their bytes stay the same, so redrawing never reloads them.
+const textureURLs=new Map();
+function textureURL(path){
+ const source=files.get(path),known=textureURLs.get(path);if(known?.source===source)return known.url;
+ if(known)URL.revokeObjectURL(known.url);
+ const url=URL.createObjectURL(new Blob([source],{type:/\.jpe?g$/i.test(path)?'image/jpeg':'image/png'}));textureURLs.set(path,{source,url});return url;
+}
+function dropTextureURLs(){for(const [path,{source,url}]of textureURLs)if(files.get(path)!==source){URL.revokeObjectURL(url);textureURLs.delete(path);}}
 function fileProtection(){return editSession.protected(current,files.get(current));}
 function assertWritable(){if(!files.has(current)||fileProtection().locked)throw Error('当前文件只读：'+(fileProtection().reason||'文件不存在')+'。请修改生成器或取消生成文件标记。');}
 function editCurrent(path,value){
@@ -196,8 +228,22 @@ function syncPackOrder(){
  setPackOrder(editSession.packOrder);invalidate(files);
  renderPackOrder($('packOrder'),files,order=>{record();editSession.packOrder=order;syncPackOrder();render();toast('已调整资源包顺序。');});
 }
-function render(){lastPick=null;urls.forEach(URL.revokeObjectURL);urls=[];$('tree').replaceChildren();$('properties').replaceChildren();$('issues').replaceChildren();$('canvas').replaceChildren();$('undo').disabled=!history.length;$('redo').disabled=!future.length;$('export').disabled=!files.size;const parsed=data();const rootName=JSON.parse(selection||'[]')[0],resolved=resolveScene(files,current,simulation,rootName);const instances=instantiateCollections(resolved.data,files,current,simulation,activeForm,{rootName,previewFactory:true});currentResolved=resolved;currentInstances=instances;const ns=nodes(instances.data);if(!ns.some(n=>n.id===selection))selection=ns[0]?.id||'';const selected=ns.find(n=>n.id===selection);const project=screens(files,$('showOriginal').checked);let activeRoot=selected;while(activeRoot?.parent)activeRoot=activeRoot.parent;
-const model=navigationModel(files,project);sceneNodes=ns;
+function buildScene(){
+ const rootName=JSON.parse(selection||'[]')[0],resolved=resolveScene(files,current,simulation,rootName),instances=instantiateCollections(resolved.data,files,current,simulation,activeForm,{rootName,previewFactory:true});
+ currentResolved=resolved;currentInstances=instances;const ns=nodes(instances.data);if(!ns.some(n=>n.id===selection))selection=ns[0]?.id||'';sceneNodes=ns;return {resolved,instances,ns};
+}
+let renderedView=null,lastSchemas=[];
+function viewKey(){return [files,files.get(current),current,JSON.parse(selection||'[]')[0],simulation.formTitle,simulation.containerTitle,activeForm];}
+// For clicks and script output on the screen that is already open: only the picture changes.
+// The panels that describe the files are hidden in view mode and catch up in the next full render.
+function renderPicture(){
+ const key=viewKey();
+ if(shell.mode!=='view'||homeVisible||$('dualPreview').checked||!renderedView||key.some((value,i)=>value!==renderedView[i])){render();return;}
+ lastPick=null;const {instances,ns}=buildScene();draw(ns,instances.warnings);
+ renderPreviewStatus(ns.find(n=>n.path.length===1&&n.path[0]===key[3]),lastSchemas);renderContainerPages();renderStageFour();renderViewNavigation();
+}
+function render(){lastPick=null;dropTextureURLs();$('tree').replaceChildren();$('properties').replaceChildren();$('issues').replaceChildren();$('undo').disabled=!history.length;$('redo').disabled=!future.length;$('export').disabled=!files.size;const parsed=data();const {resolved,instances,ns}=buildScene();const selected=ns.find(n=>n.id===selection);const project=screens(files,$('showOriginal').checked);let activeRoot=selected;while(activeRoot?.parent)activeRoot=activeRoot.parent;
+const model=navigationModel(files,project);
 if($('browseView').value==='files'){
 const projectGroups=new Map();let groupKey='',groupBody;for(const screen of project.entries){const key=screen.file+'::'+screen.namespace;if(key!==groupKey){groupKey=key;const group=document.createElement('details');group.open=screen.file===current;const heading=document.createElement('summary');heading.textContent=(screen.namespace||'界面覆盖')+' · '+screen.file;group.append(heading);groupBody=document.createElement('div');group.append(groupBody);projectGroups.set(key,{group,body:groupBody});$('tree').append(group)}const active=screen.file===current&&screen.node.id===activeRoot?.id;const open=expanded.has(screen.id);const row=button((open?'▾ ':'▸ ')+screen.node.name,()=>{activeForm=null;const title=titleForScene(screen,simulation);if(title!==undefined)simulation={...simulation,formTitle:title};current=screen.file;selection=screen.node.id;if(open)expanded.delete(screen.id);else expanded.add(screen.id);render()},'tree-item file'+(active?' active':''));row.title=screen.file;groupBody.append(row);if(open){const treeResolved=resolveProject(files,screen.file);const children=nodes(instantiateCollections(treeResolved.data,files,screen.file,simulation,activeForm,{rootName:screen.node.name}).data);for(const n of children){let root=n;while(root.parent)root=root.parent;if(root.id!==screen.node.id||!n.parent)continue;if(!$('showOriginal').checked&&isVanilla(treeResolved.origins.get(n.id)?.file||''))continue;const el=button('└ '+n.name,()=>{activeForm=null;if(current!==screen.file||JSON.parse(selection||'[]')[0]!==n.path[0]){current=screen.file;selection=n.id;render()}else selectNode(n)},'tree-item'+(screen.file===current&&selection===n.id?' active':''));el.dataset.node=n.id;el.dataset.file=screen.file;el.style.paddingLeft=(12+(n.path.length-1)/3*14)+'px';groupBody.append(el);}for(const rule of screen.triggers){const hint=document.createElement('small');hint.textContent='名称触发：'+rule.name+' · '+rule.fields.join(', ')+' · '+rule.kind;hint.title=rule.expression;groupBody.append(hint);}for(const link of screen.links){const hint=document.createElement('small');hint.textContent='可能关联脚本：'+(link.displayTitle||stripFormatting(link.title))+' · '+link.file+':'+link.line;groupBody.append(hint);}}}
 if(project.custom?.length){
@@ -217,7 +263,7 @@ if(project.custom?.length){
 }if(project.templates.length){const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='引用模板（'+project.templates.length+'，非独立界面）';details.append(summary);for(const template of project.templates){const el=button(template.namespace+' · '+template.node.name,()=>{activeForm=null;current=template.file;selection=template.node.id;render()},'tree-item');el.title=template.file;details.append(el)}$('tree').append(details)}appendPhysicalFiles($('tree'),files,project,projectGroups,{current,showOriginal:$('showOriginal').checked,open:(file,id)=>{hideHome();activeForm=null;current=file;selection=id;render();}});}else {const holder=document.createElement('div');holder.id='interfaceContents';$('tree').append(holder);interfaceTree(holder,model,{file:current,selected,ns,openScreen,openRoute,selectControl:selectNode});}
 if(project.forms.length){const heading=document.createElement('div');heading.className='heading';heading.textContent='脚本表单（静态识别）';$('tree').append(heading);for(const form of project.forms){$('tree').append(button('◇ '+(form.displayTitle||stripFormatting(form.title)),()=>showForm(form),'tree-item'));}}
 
-$('screenName').textContent=current||'界面预览';showSource();const scene=draw(ns,instances.warnings);renderSearch();const issues=sceneIssues({parsed,resolved,ns,runtime:scene.runtime,files,file:current,rootName:selected?.path[0],layoutIssues:scene.issues});$('count').textContent=`(${issues.length} 类 / ${issues.reduce((sum,i)=>sum+i.count,0)} 项)`;lastIssues=issues;renderIssues($('issues'),issues,issue=>{shell.setMode('edit');if(issue.path)selection=JSON.stringify(issue.path);render()});updateNavigation(project,ns,selected);if(selected)properties(selected);else $('properties').textContent=parsed.error?'当前文件解析失败：'+parsed.error:files.has(current)?'当前文件没有可选控件，可在源码中检查定义。':'导入资源包，或打开示例开始编辑。';renderHome();renderStudio();renderStageFour();renderViewNavigation();}
+$('screenName').textContent=current||'界面预览';showSource();const scene=draw(ns,instances.warnings);renderSearch();const issues=sceneIssues({parsed,resolved,ns,runtime:scene.runtime,files,file:current,rootName:selected?.path[0],layoutIssues:scene.issues});$('count').textContent=`(${issues.length} 类 / ${issues.reduce((sum,i)=>sum+i.count,0)} 项)`;lastIssues=issues;renderIssues($('issues'),issues,issue=>{shell.setMode('edit');if(issue.path)selection=JSON.stringify(issue.path);render()});updateNavigation(project,ns,selected);if(selected)properties(selected);else $('properties').textContent=parsed.error?'当前文件解析失败：'+parsed.error:files.has(current)?'当前文件没有可选控件，可在源码中检查定义。':'导入资源包，或打开示例开始编辑。';renderHome();renderStudio();renderStageFour();renderViewNavigation();renderedView=viewKey();}
 function showSource(){
   const draft=sourceDrafts.read(current,files.has(current)?text(files.get(current)):'');
   $('source').value=draft.text;
@@ -247,7 +293,11 @@ function draw(ns,collectionWarnings=[]) {
   let root=ns.find(n=>n.id===selection);while(root?.parent)root=root.parent;
   const scene=layoutScene(ns,root?.id,{width:w,height:h,form:activeForm,simulation,mode,measureText:previewFont.measure,texts:languageTexts(files),toggleChoices:screenToggles()});
   runtimeNodes=scene.runtime;
-  const elements=new Map(),states=new Map(),textureCache=new Map();
+  const views=scrollViews(ns,scene),baseRects=scene.rects,offsets=screenScrolls();
+  for(const view of views)if(offsets.has(view.id))offsets.set(view.id,clampScroll(view,offsets.get(view.id)));
+  scene.rects=scrolledRects(ns,baseRects,views,offsets);
+  const previous=new Map();for(const el of canvas.children)if(el.dataset.node&&el._signature)previous.set(el.dataset.node,el);
+  const elements=new Map(),states=new Map(),textureCache=new Map();let shown=new Map();
   const resource=value=>{if(!textureCache.has(value))textureCache.set(value,textureResource(files,current,value));return textureCache.get(value);};
   for(const [id]of scene.rects)if(['button','toggle'].includes(runtimeNodes.get(id)?.type))states.set(id,mode==='edit'?$('buttonState').value:'default');
   const updateStats=presentation=>{
@@ -257,7 +307,7 @@ function draw(ns,collectionWarnings=[]) {
     $('collectionStats').textContent=`按钮数据 ${formButtons(simulation,activeForm).length} 项 · 当前集合按钮 ${stats.total} 个（显示 ${stats.visible} · 隐藏 ${stats.hidden}）· 已建 ${stats.built} · 未建 ${stats.unbuilt}`+(stats.missing?` · ${stats.missing} 个按钮缺少对应数据`:'')+(collectionWarnings.length?' · '+collectionWarnings.join('；'):'');
   };
   const applyPresentation=(rects=scene.rects)=>{
-    const presentation=presentScene(ns,{...scene,rects},states);
+    const presentation=shown=presentScene(ns,{...scene,rects},states);
     for(const [id,el]of elements){
       const item=presentation.get(id);if(!item)continue;
       el.hidden=!item.visible;
@@ -270,34 +320,38 @@ function draw(ns,collectionWarnings=[]) {
   };
   for(const n of ns) {
     const o=runtimeNodes.get(n.id),r=scene.rects.get(n.id);if(!r)continue;
-    const el=document.createElement('div'),font=fontMetrics(o);
-    el.dataset.node=n.id;el.dataset.file=current;el.dataset.controlName=n.name;el.dataset.parent=n.parent?.id||'';
-    if(o._missingDataPlaceholder){el.dataset.missingIndex=o._collectionIndex;el.title='按钮序号 '+o._collectionIndex+' 缺少模拟数据；当前仅为编辑占位。';}
-    el.className='control'+(n.id===selection?' selected':'')+(o._collectionMissing?' missing-data':'');
-    Object.assign(el.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px',opacity:typeof o.alpha==='number'?o.alpha:1,zIndex:Number(o.layer)||0,fontSize:font.fontSize+'px',lineHeight:(font.lineHeight+(Number(o.line_padding)||0))+'px'});
-    if(o.clips_children===true)el.style.overflow='hidden';
-    if(Array.isArray(o.color))el.style.color=`rgb(${o.color.slice(0,3).map(c=>Math.round(c*255)).join(',')})`;
-    if(!o._missingDataPlaceholder&&(o.type==='label'||o.type==='button')) {
-      const label=document.createElement('div');label.className='control-text';paintGameText(label,o,scene.textLayouts.get(n.id),{family:previewFont.family,bitmap:previewFont.bitmap,stretch:$('stretchGlyphs').checked});el.append(label);
-      Object.assign(el.style,{display:'flex',alignItems:'center',justifyContent:'center'});
-      label.style.textAlign=o.text_alignment||(o.type==='label'?'left':'center');
-      if(o.type==='label'){label.style.width='100%';el.style.alignItems='flex-start';}
-    }
-    if(!o._missingDataPlaceholder&&o.type==='button'&&!o.default_control&&!o.hover_control&&!o.pressed_control&&mode!=='preview'){el.style.outline='1px dashed #8caa9a80';el.style.outlineOffset='-1px';}
-    if(!o._missingDataPlaceholder&&o.type==='image'&&typeof o.texture==='string'&&o.texture) {
-      const paint=()=>{const found=resource(o.texture),path=found.path;
-        if(path){const url=URL.createObjectURL(new Blob([files.get(path)],{type:/\.jpe?g$/i.test(path)?'image/jpeg':'image/png'}));urls.push(url);Object.assign(el.style,textureStyle(files,path,o,r,url));}
-        else showMissingTexture(el,found,{load:loadTextures,retry:paint,refresh:()=>textureCache.delete(o.texture)});
-      };paint();
-    }
-    if(o._containerSlot){
-      el.classList.add('container-slot');el.dataset.containerIndex=o._containerIndex;
-      if(o._containerTexture){const preview=document.createElement('div');preview.className='slot-preview';
-       const paint=()=>{const found=resource(o._containerTexture),path=found.path;
-        if(path){const url=URL.createObjectURL(new Blob([files.get(path)]));urls.push(url);preview.style.backgroundImage=`url("${url}")`;}
-        else showMissingTexture(preview,found,{slot:true,load:loadTextures,retry:paint,refresh:()=>textureCache.delete(o._containerTexture)});
-       };paint();
-       if(o._containerItem?.count>1){const count=document.createElement('span');count.textContent=o._containerItem.count;preview.append(count);}el.append(preview);
+    const signature=controlSignature(o,[current,n.name,n.parent?.id,r.w,r.h,mode,n.id===selection,$('buttonState').value,previewFont.family,$('stretchGlyphs').checked],value=>{const found=resource(value);return found.path?textureURL(found.path):found.status+found.message;});
+    const known=previous.get(n.id),kept=known?._signature===signature,el=kept?known:document.createElement('div');
+    if(!kept){
+      el._signature=signature;const font=fontMetrics(o);
+      el.dataset.node=n.id;el.dataset.file=current;el.dataset.controlName=n.name;el.dataset.parent=n.parent?.id||'';
+      if(o._missingDataPlaceholder){el.dataset.missingIndex=o._collectionIndex;el.title='按钮序号 '+o._collectionIndex+' 缺少模拟数据；当前仅为编辑占位。';}
+      el.className='control'+(n.id===selection?' selected':'')+(o._collectionMissing?' missing-data':'');
+      Object.assign(el.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px',opacity:typeof o.alpha==='number'?o.alpha:1,zIndex:Number(o.layer)||0,fontSize:font.fontSize+'px',lineHeight:(font.lineHeight+(Number(o.line_padding)||0))+'px'});
+      if(o.clips_children===true)el.style.overflow='hidden';
+      if(Array.isArray(o.color))el.style.color=`rgb(${o.color.slice(0,3).map(c=>Math.round(c*255)).join(',')})`;
+      if(!o._missingDataPlaceholder&&(o.type==='label'||o.type==='button')) {
+        const label=document.createElement('div');label.className='control-text';paintGameText(label,o,scene.textLayouts.get(n.id),{family:previewFont.family,bitmap:previewFont.bitmap,stretch:$('stretchGlyphs').checked});el.append(label);
+        Object.assign(el.style,{display:'flex',alignItems:'center',justifyContent:'center'});
+        label.style.textAlign=o.text_alignment||(o.type==='label'?'left':'center');
+        if(o.type==='label'){label.style.width='100%';el.style.alignItems='flex-start';}
+      }
+      if(!o._missingDataPlaceholder&&o.type==='button'&&!o.default_control&&!o.hover_control&&!o.pressed_control&&mode!=='preview'){el.style.outline='1px dashed #8caa9a80';el.style.outlineOffset='-1px';}
+      if(!o._missingDataPlaceholder&&o.type==='image'&&typeof o.texture==='string'&&o.texture) {
+        const paint=()=>{const found=resource(o.texture),path=found.path;
+          if(path){Object.assign(el.style,textureStyle(files,path,o,r,textureURL(path)));}
+          else showMissingTexture(el,found,{load:loadTextures,retry:paint,refresh:()=>textureCache.delete(o.texture)});
+        };paint();
+      }
+      if(o._containerSlot){
+        el.classList.add('container-slot');el.dataset.containerIndex=o._containerIndex;
+        if(o._containerTexture){const preview=document.createElement('div');preview.className='slot-preview';
+         const paint=()=>{const found=resource(o._containerTexture),path=found.path;
+          if(path){preview.style.backgroundImage=`url("${textureURL(path)}")`;}
+          else showMissingTexture(preview,found,{slot:true,load:loadTextures,retry:paint,refresh:()=>textureCache.delete(o._containerTexture)});
+         };paint();
+         if(o._containerItem?.count>1){const count=document.createElement('span');count.textContent=o._containerItem.count;preview.append(count);}el.append(preview);
+        }
       }
     }
     elements.set(n.id,el);
@@ -315,7 +369,7 @@ function draw(ns,collectionWarnings=[]) {
     };
     el.onclick=e=>{
       e.stopPropagation();if(el.dataset.dragged){delete el.dataset.dragged;return;}
-      if(mode==='preview'&&o.type==='toggle'){if(o.enabled!==false){const [key,value]=scene.toggles.clicks.get(n.id);screenToggles().set(key,value);render();}return;}
+      if(mode==='preview'&&o.type==='toggle'){if(o.enabled!==false){const [key,value]=scene.toggles.clicks.get(n.id);screenToggles().set(key,value);renderPicture();}return;}
       if(mode==='preview'){if(o.type==='button'&&o.enabled!==false&&r.w>0&&r.h>0&&(e.detail===0||pointInRect(el.getBoundingClientRect(),e.clientX,e.clientY)))activateControl(n,ns);return;}
       const candidates=e.detail===0?[el]:document.elementsFromPoint(e.clientX,e.clientY).filter(item=>item.classList.contains('control')&&item.parentElement===canvas&&!item.hidden);
       const ids=candidates.map(item=>item.dataset.node),same=lastPick&&Math.hypot(lastPick.x-e.clientX,lastPick.y-e.clientY)<3&&JSON.stringify(lastPick.ids)===JSON.stringify(ids);
@@ -324,22 +378,71 @@ function draw(ns,collectionWarnings=[]) {
       const picked=ns.find(item=>item.id===ids[index]);if(picked)selectNode(picked);
       document.querySelector('.tree-item.active[data-node]')?.scrollIntoView({block:'nearest'});
     };
-    canvas.append(el);
+    // Unchanged controls stay in place, so their pictures and hover states carry over.
+    const at=canvas.childNodes[elements.size-1];if(at!==el)canvas.insertBefore(el,at||null);
+    if(kept&&states.has(n.id)&&el.dataset.buttonState)states.set(n.id,el.dataset.buttonState);
   }
-  for(const [id,el]of elements){
-    const o=runtimeNodes.get(id);
-    if(['button','toggle'].includes(o.type))installButtonStates(el,o,{mode,forcedState:$('buttonState').value,onChange:state=>{
-      if(!el.isConnected||states.get(id)===state)return;
-      states.set(id,state);applyPresentation();
-    }});
-  }
+  while(canvas.childNodes.length>elements.size)canvas.lastChild.remove();
   applyPresentation();
   if($('zoom').value==='focus') {
     const bounds=[...elements].filter(([id,el])=>!el.closest('[hidden]')&&['image','label','button'].includes(runtimeNodes.get(id)?.type)).map(([id])=>scene.rects.get(id));
     if(bounds.length){const left=Math.min(...bounds.map(r=>r.x)),top=Math.min(...bounds.map(r=>r.y)),width=Math.max(...bounds.map(r=>r.x+r.w))-left,height=Math.max(...bounds.map(r=>r.y+r.h))-top,scale=fitScale(Math.max(width,1),Math.max(height,1),$('viewport').clientWidth,$('viewport').clientHeight);canvas.style.transform=`scale(${scale}) translate(${-left}px,${-top}px)`;canvas.dataset.scale=scale;$('stage').style.width=width*scale+'px';$('stage').style.height=height*scale+'px';}
   }
-  sceneInfo={scene,elements,states,ns};return scene;
+  const scrollTo=(view,offset)=>{
+    const next=clampScroll(view,offset);if(next===(offsets.get(view.id)||0))return false;
+    offsets.set(view.id,next);scene.rects=scrolledRects(ns,baseRects,views,offsets);applyPresentation();return true;
+  };
+  canvas.style.touchAction=mode==='preview'&&views.some(view=>view.range)?'none':'';
+  if(mode==='preview')for(const view of views)if(view.range)for(const part of ['box','track']){const el=elements.get(view[part]);if(el){el.style.pointerEvents='auto';el.dataset.scrollPart=part;}}
+  sceneInfo={scene,elements,states,ns,views,scrollTo,
+    scrollOffset:view=>offsets.get(view.id)||0,scrollAt:(x,y)=>scrollViewAt(views,shown,x,y),
+    setState(id,state){if(states.get(id)===state)return;states.set(id,state);applyPresentation();}};
+  for(const [id,el]of elements){
+    const o=runtimeNodes.get(id);
+    // A kept element still has its listeners, so they report to whichever scene is current.
+    if(['button','toggle'].includes(o.type)&&!el._statesInstalled){el._statesInstalled=true;installButtonStates(el,o,{mode,forcedState:$('buttonState').value,onChange:state=>{if(el.isConnected)sceneInfo?.setState(id,state);}});}
+  }
+  return scene;
 }
+// Everything that decides how one control is drawn. Position, visibility and stacking are applied separately.
+function controlSignature(o,context,textureKey){
+  const skipped=['controls','bindings','variables','anims','offset','_containerItem','_context','_trace','_eventContext','_eventTick'];
+  const own=Object.entries(o).filter(([key,value])=>value!==undefined&&!key.startsWith('$')&&!skipped.includes(key));
+  return JSON.stringify([context,own,o.type==='image'&&typeof o.texture==='string'&&o.texture?textureKey(o.texture):null,o._containerSlot&&o._containerTexture?[textureKey(o._containerTexture),o._containerItem?.count]:null]);
+}
+const scrollChoices=new Map();
+function screenScrolls(){const key=current+'::'+JSON.parse(selection||'[]')[0];if(!scrollChoices.has(key))scrollChoices.set(key,new Map());return scrollChoices.get(key);}
+function installScrolling(){
+  const canvas=$('canvas');let drag=null,dragged=false;
+  const point=event=>{const r=canvas.getBoundingClientRect(),scale=r.width/canvas.offsetWidth||1;return {x:(event.clientX-r.left)/scale,y:(event.clientY-r.top)/scale,scale};};
+  canvas.addEventListener('wheel',event=>{
+    if(event.ctrlKey||event.metaKey||!sceneInfo)return;
+    const {x,y,scale}=point(event),view=sceneInfo.scrollAt(x,y);if(!view?.range)return;
+    // The content follows the wheel by the same distance on screen as a normal page would.
+    const pixels=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?$('viewport').clientHeight:1);
+    if(sceneInfo.scrollTo(view,sceneInfo.scrollOffset(view)+pixels/scale)||mode==='preview')event.preventDefault();
+  },{passive:false});
+  canvas.addEventListener('pointerdown',event=>{
+    drag=null;dragged=false;if(mode!=='preview'||event.button!==0||!sceneInfo)return;
+    const {x,y,scale}=point(event),part=event.target.dataset?.scrollPart,id=event.target.dataset?.node;
+    const view=part?sceneInfo.views.find(view=>view[part]===id):sceneInfo.scrollAt(x,y);if(!view?.range)return;
+    const offset=sceneInfo.scrollOffset(view);
+    if(part==='track'){const box=sceneInfo.scene.rects.get(view.box),page=sceneInfo.scene.rects.get(view.port).h;sceneInfo.scrollTo(view,offset+(y<box.y?-page:page));return;}
+    // A mouse uses the bar or the wheel; a finger can also push the content itself.
+    if(part!=='box'&&event.pointerType==='mouse')return;
+    drag={view:view.id,pointer:event.pointerId,start:event.clientY,offset,ratio:(part==='box'?view.travel&&view.range/view.travel:-1)/scale,moving:part==='box'};
+    if(part==='box')event.target.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener('pointermove',event=>{
+    if(drag?.pointer!==event.pointerId)return;const distance=event.clientY-drag.start;
+    if(!drag.moving&&Math.abs(distance)<6)return;drag.moving=dragged=true;
+    const view=sceneInfo.views.find(view=>view.id===drag.view);if(view)sceneInfo.scrollTo(view,drag.offset+distance*drag.ratio);
+  });
+  for(const type of ['pointerup','pointercancel'])canvas.addEventListener(type,()=>{drag=null;});
+  // Pushing the content must not press the button the finger started on.
+  canvas.addEventListener('click',event=>{if(dragged){dragged=false;event.stopPropagation();event.preventDefault();}},true);
+}
+installScrolling();
 async function unpack(zip,prefix,target,depth=0){if(depth>4)throw Error('嵌套包层数过多');for(const entry of Object.values(zip.files)){if(entry.dir)continue;const name=entry.name.replace(/\\/g,'/');if(name.split('/').includes('..')||name.startsWith('/'))throw Error('包内路径无效');const b=await entry.async('uint8array');if(b.length>100*1024*1024)throw Error('单个文件过大');if(/\.(mcpack|mcaddon)$/i.test(name)){await unpack(await JSZip.loadAsync(b),prefix+name+'/',target,depth+1)}else target.set(prefix+name,b);if(target.size>10000)throw Error('包内文件过多')}}
 async function load(list,appendImport){if(!list.length)return;try{const next=appendImport?new Map(files):new Map([...files].filter(([p])=>isVanilla(p)));const incoming=new Map();for(const f of list){if(f.size>150*1024*1024)throw Error('第一版支持 150 MB 以下的文件');if(/\.json$/i.test(f.name))incoming.set(f.name,new Uint8Array(await f.arrayBuffer()));else{if(!globalThis.JSZip)throw Error('压缩包组件未加载');await unpack(await JSZip.loadAsync(f),'',incoming)}}const settingsEntries=[...incoming].filter(([path])=>isEditorFile(path)&&path.endsWith('/project.json'));
 if(settingsEntries.length>1)throw Error('包中包含多份工程设置，请分别导入。');
@@ -349,7 +452,7 @@ const presetEntries=[...incoming].filter(([path])=>isEditorFile(path)&&path.ends
 const importedPresets=presetEntries.length?text(presetEntries[0][1]):null;if(importedPresets!==null)new Presets().load(importedPresets);
 const playerSaveEntries=[...incoming].filter(([path])=>isEditorFile(path)&&path.endsWith('/saves.json'));if(playerSaveEntries.length>1)throw Error('包中包含多份玩家存档文件');const importedPlayerSaves=playerSaveEntries.length?text(playerSaveEntries[0][1]):null;if(importedPlayerSaves!==null)new PlayerSaves().load(importedPlayerSaves);
 for(const [path]of incoming)if(isEditorFile(path))incoming.delete(path);
-const merged=mergeImport(next,incoming),changedPaths=[...merged.files].filter(([path,content])=>next.get(path)!==content).map(([path])=>path);next.clear();for(const [p,b]of merged.files)next.set(p,b);const candidates=[...next.keys()].filter(p=>!isVanilla(p)&&/\.json$/i.test(p)&&(/(^|\/)ui\//.test(p)||parse(text(next.get(p))).data?.namespace));if(!candidates.length)throw Error('未找到 UI JSON，请导入包含 ui 文件夹的资源包，或独立 UI JSON。');scriptRuntime.stop();record();editSession.acceptImport(next,{replace:!appendImport,changedPaths});if(importedSettings!==null)editSession.loadSettings(importedSettings);if(!appendImport){stateSamples.clear();previewSceneKey='';presets.clear();playerSaves.clear();invalidatePlayerPreviews();homeVisible=shell.mode==='edit';homeModel=null;sidebarModel=null;sourceDrafts.clear();toggleChoices.clear();sourceApplications.clear();routePresets.clear();navigationOrigin=null;}if(importedPlayerSaves!==null)playerSaves.load(importedPlayerSaves,{merge:appendImport});if(importedPresets!==null)presets.load(importedPresets,{merge:appendImport});activeForm=null;const swept=sweepOfficial(next);files=swept.files;syncPackOrder();if(!appendImport||!files.has(current)){current=candidates.find(p=>!p.endsWith('_ui_defs.json'))||candidates[0];selection='';const entry=screens(files).entries.find(e=>e.file===current)||screens(files).entries[0]||screens(files).custom?.[0];if(entry){current=entry.file;selection=entry.node.id;}}const names=list.map(file=>file.name);if(appendImport&&projectName){dependencyNames=[...dependencyNames,...names];}else{[projectName,...dependencyNames]=names;}updateProjectLabel();scriptRuntime.setFiles(files,{reset:!appendImport});const playerWork=playerSaves.current(playerEntry());if(playerWork?.previews)playerPreviews.restore(playerWork.previews,playerWork.state,scriptRuntime.sourceHash,playerEntry());render();$('vanillaStatus').textContent='已重新清扫：移除 '+swept.removed.length+' 个重复原版文件';toast('导入完成，共 '+files.size+' 个文件；已清扫 '+swept.removed.length+' 个重复原版文件'+(merged.relocated.length?' · 定位 '+merged.relocated.length+' 个补充文件':'')+(merged.ambiguous.length?' · '+merged.ambiguous.length+' 个贴图路径不明确，保留原路径':''));syncOfficial()}catch(e){toast('导入失败：'+e.message)}}
+const merged=mergeImport(next,incoming),changedPaths=[...merged.files].filter(([path,content])=>next.get(path)!==content).map(([path])=>path);next.clear();for(const [p,b]of merged.files)next.set(p,b);const candidates=[...next.keys()].filter(p=>!isVanilla(p)&&/\.json$/i.test(p)&&(/(^|\/)ui\//.test(p)||parse(text(next.get(p))).data?.namespace));if(!candidates.length)throw Error('未找到 UI JSON，请导入包含 ui 文件夹的资源包，或独立 UI JSON。');scriptRuntime.stop();record();editSession.acceptImport(next,{replace:!appendImport,changedPaths});if(importedSettings!==null)editSession.loadSettings(importedSettings);if(!appendImport){stateSamples.clear();previewSceneKey='';presets.clear();playerSaves.clear();invalidatePlayerPreviews();homeVisible=shell.mode==='edit';homeModel=null;sidebarModel=null;sourceDrafts.clear();toggleChoices.clear();scrollChoices.clear();sourceApplications.clear();routePresets.clear();navigationOrigin=null;}if(importedPlayerSaves!==null)playerSaves.load(importedPlayerSaves,{merge:appendImport});if(importedPresets!==null)presets.load(importedPresets,{merge:appendImport});activeForm=null;const swept=sweepOfficial(next);files=swept.files;syncPackOrder();if(!appendImport||!files.has(current)){current=candidates.find(p=>!p.endsWith('_ui_defs.json'))||candidates[0];selection='';const entry=screens(files).entries.find(e=>e.file===current)||screens(files).entries[0]||screens(files).custom?.[0];if(entry){current=entry.file;selection=entry.node.id;}}const names=list.map(file=>file.name);if(appendImport&&projectName){dependencyNames=[...dependencyNames,...names];}else{[projectName,...dependencyNames]=names;}updateProjectLabel();scriptRuntime.setFiles(files,{reset:!appendImport});const playerWork=playerSaves.current(playerEntry());if(playerWork?.previews)playerPreviews.restore(playerWork.previews,playerWork.state,scriptRuntime.sourceHash,playerEntry());render();$('vanillaStatus').textContent='已重新清扫：移除 '+swept.removed.length+' 个重复原版文件';toast('导入完成，共 '+files.size+' 个文件；已清扫 '+swept.removed.length+' 个重复原版文件'+(merged.relocated.length?' · 定位 '+merged.relocated.length+' 个补充文件':'')+(merged.ambiguous.length?' · '+merged.ambiguous.length+' 个贴图路径不明确，保留原路径':''));syncOfficial()}catch(e){toast('导入失败：'+e.message)}}
 $('import').onclick=()=>{appendImport=false;$('files').click()};$('dependency').onclick=()=>{appendImport=true;$('files').click()};$('files').onchange=e=>load([...e.target.files],appendImport);document.addEventListener('dragover',e=>e.preventDefault());document.addEventListener('drop',e=>{e.preventDefault();load([...e.dataTransfer.files],appendImport)});$('search').oninput=renderSearch;$('resolution').onchange=refreshScene;$('guiScale').onchange=refreshScene;$('zoom').onchange=refreshScene;$('undo').onclick=()=>{if(history.length){future.push(snapshot());restore(history.pop())}};$('redo').onclick=()=>{if(future.length){history.push(snapshot());restore(future.pop())}};$('apply').onclick=()=>{if(!current||fileProtection().locked)return;hideHome();const s=sourceInput($('source').value,text(files.get(current)));record();sourceDrafts.remove(current);files.set(current,bytes(s));sourceApplications.set(current,s);render();toast(data().error?'源码解析失败：'+data().error:'已应用源码。')};
 function download(blob,name){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
 let reviewedFiles=null;
@@ -495,7 +598,10 @@ function currentContainer(){
 }
 // Script-driven containers show one page at a time; let the viewer pick which sample page to look at.
 function renderContainerPages(){
- const select=$('containerPage'),pages=homeVisible?[]:routePages(files,currentContainer());select.hidden=!pages.length;select.replaceChildren();if(!pages.length)return;
+ const select=$('containerPage'),pages=homeVisible?[]:routePages(files,currentContainer());const running=scriptRuntime.running&&Boolean(runtimeContainer);
+ let run=$('containerScript');if(!run){run=button('',()=>{if(scriptRuntime.running&&runtimeContainer)scriptRuntime.stop();else scriptRuntime.openContainer();});run.id='containerScript';select.after(run);}
+ run.hidden=!running&&(!pages.length||!scriptRuntime.canOpenContainer());run.textContent=running?'停止脚本':'运行脚本看真实数据';run.title=running?'停止后回到示例页':'在隔离环境中运行包里的脚本：不能联网，也不能读写本机文件。点击画面里的按钮会由脚本处理。';
+ select.hidden=!pages.length||running;select.replaceChildren();if(!pages.length||running)return;
  const texts=languageTexts(files),option=(value,label)=>{const item=document.createElement('option');item.value=value;item.textContent=label;select.append(item);};
  pages.forEach((page,i)=>option(page.id,`示例页 ${i+1}/${pages.length} · ${page.title?stripFormatting(localize(texts,page.title)):page.id}`));
  option('','不用示例（空格子）');
@@ -514,7 +620,7 @@ function renderStudio(){
  const analysisObject=factorySample||(root?currentResolved?.data?.[root.path[0]]||root.obj:{});
  const schemas=renderFields($('channelStudio'),analysisObject,files,simulation,{index:runtimeNodes.get(selection)?._collectionIndex,onApply:applySimulation,onError:toast});
  renderStateSamples(root,selected,analysisObject);
- renderPreviewStatus(root,schemas);renderContainerPages();
+ lastSchemas=schemas;renderPreviewStatus(root,schemas);renderContainerPages();
  if(factorySample){const note=document.createElement('small');note.id='factoryPreviewNote';note.textContent=scriptRuntime.running&&Array.isArray(simulation.chatMessages)?'沿工厂模板显示脚本聊天事件（最近 32 项），动画跟随虚拟 tick。':'沿工厂模板识别通道；画布为只读事件样本，不模拟触发频率或同时实例数。';$('channelStudio').append(note);}
  const select=$('savedPresets'),previous=select.value;select.replaceChildren();
  for(const entry of presets.entries){const option=document.createElement('option');option.value=entry.id;option.textContent=entry.name+' · '+entry.scene.split('::')[0];select.append(option);}
@@ -550,12 +656,12 @@ $('loadSavedPreset').onclick=()=>{
 $('deleteSavedPreset').onclick=()=>{record();presets.remove($('savedPresets').value);renderStudio();};
 $('exportPresets').onclick=()=>download(new Blob([presets.text()],{type:'application/json'}),'easysee-presets.json');
 $('exportWorkspace').onclick=async()=>{try{if(!globalThis.JSZip)throw Error('压缩包组件未加载');const zip=new JSZip();for(const [path,bytes]of files)if(!isVanilla(path)&&!isEditorFile(path))zip.file(path,bytes);zip.file('.easysee/project.json',editSession.settings());zip.file('.easysee/presets.json',presets.text());zip.file('.easysee/saves.json',playerSaves.text());download(await zip.generateAsync({type:'blob'}),'easy-see-project.zip');}catch(error){toast(error.message);}};
-$('demo').onclick=()=>{scriptRuntime.stop();activeForm=null;record();presets.clear();playerSaves.clear();invalidatePlayerPreviews();sourceDrafts.clear();toggleChoices.clear();files=new Map([['Example_RP/ui/demo.json',bytes(JSON.stringify({namespace:'easy_see',main:{type:'panel',size:[440,260],controls:[{title:{type:'label',text:'你的界面，从这里开始',size:[320,36],offset:[0,-70],font_size:22,color:[.65,.92,.77]}},{subtitle:{type:'label',text:'切换到「改」，选择控件调整参数',size:[320,24],offset:[0,-20],color:[.65,.7,.8]}},{start:{type:'button',text:'开始冒险',size:[180,40],offset:[0,55]}}]}} ,null,2))]]);editSession.acceptImport(files,{replace:true});current='Example_RP/ui/demo.json';selection='';sidebarModel=null;projectName='示例项目';dependencyNames=[];updateProjectLabel();scriptRuntime.setFiles(files,{reset:true});render()};$('demo').click();
+$('demo').onclick=()=>{scriptRuntime.stop();activeForm=null;record();presets.clear();playerSaves.clear();invalidatePlayerPreviews();sourceDrafts.clear();toggleChoices.clear();scrollChoices.clear();files=new Map([['Example_RP/ui/demo.json',bytes(JSON.stringify({namespace:'easy_see',main:{type:'panel',size:[440,260],controls:[{title:{type:'label',text:'你的界面，从这里开始',size:[320,36],offset:[0,-70],font_size:22,color:[.65,.92,.77]}},{subtitle:{type:'label',text:'切换到「改」，选择控件调整参数',size:[320,24],offset:[0,-20],color:[.65,.7,.8]}},{start:{type:'button',text:'开始冒险',size:[180,40],offset:[0,55]}}]}} ,null,2))]]);editSession.acceptImport(files,{replace:true});current='Example_RP/ui/demo.json';selection='';sidebarModel=null;projectName='示例项目';dependencyNames=[];updateProjectLabel();scriptRuntime.setFiles(files,{reset:true});render()};$('demo').click();
 
-function showForm(form,preserve=false){homeVisible=false;const navigation=navigationModel(files,screens(files)),route=routeForTitle(navigation,titleSample(form)),saved=route&&routePreset(route);if(!preserve&&saved)simulation=structuredClone(saved);activeForm=form;const project=screens(files),matches=project.entries.filter(s=>s.links.some(f=>f.id===form.id));const target=sceneForForm(project.entries,form);if(!preserve&&!saved){const titleField=form.fields.find(f=>f.kind==='title'),prefix=titleField?.parts?.slice(0,titleField.parts.indexOf(null)).join('');const keep=form.titlePattern&&prefix&&simulation.formTitle?.startsWith(prefix);simulation={...simulation,formTitle:keep?simulation.formTitle:titleSample(form),formBody:keep?simulation.formBody||'':fieldSample(form.fields.find(f=>f.kind==='body')),formButtons:keep?formButtons(simulation,form):formButtons({},form)}};syncSimulation();if(target){current=target.file;selection=route?.screen.id===target.id?route.node.id:target.node.id;expanded.add(target.id);render();$('screenName').textContent=(form.displayTitle||stripFormatting(form.title))+' · 自定义表单';if($('canvas').querySelectorAll('.control').length>1)return;toast('该布局缺少可渲染的模板，暂显示标准表单。');}render();$('canvas').replaceChildren();$('screenName').textContent=form.title+' · '+(matches.length>1?'多个布局候选，暂用标准表单':'标准表单模拟');const box=document.createElement('div');box.className='form-simulation';const title=document.createElement('h2');paintText(title,simulation.formTitle??form.title);box.append(title);const previewFields=[{kind:'body',text:simulation.formBody||''},...formButtons(simulation,form).map(v=>({...v,kind:'button'}))];for(const field of previewFields){if(field.kind==='title')continue;const el=field.kind==='button'?button('',()=>{if(mode==='preview'){ $('clickResult').textContent='点击：button.form_button_click · 序号：'+field.index;followButton(form,field.index)}else inspectScript(form,field)}):document.createElement('p');if(field.texture){const show=()=>{const found=textureResource(files,form.file,field.texture);if(found.path){const img=document.createElement('img'),url=URL.createObjectURL(new Blob([files.get(found.path)],{type:'image/png'}));urls.push(url);img.src=url;img.alt='';el.prepend(img)}else if(found.pending)loadTextures([found.official]).then(count=>{if(count&&el.isConnected)show()})};show()}const label=document.createElement('span');paintText(label,field.dynamic?'[动态内容]':field.text);el.append(label);box.append(el)}$('canvas').append(box);const buttons=box.querySelectorAll('button').length;$('collectionStats').textContent=`按钮数据 ${formButtons(simulation,form).length} 项 · 标准表单按钮 ${buttons} 个`;$('controlStats').textContent='标准表单模拟（未使用 JSON UI 集合布局）';inspectScript(form);}
+function showForm(form,preserve=false){homeVisible=false;const navigation=navigationModel(files,screens(files)),route=routeForTitle(navigation,titleSample(form)),saved=route&&routePreset(route);if(!preserve&&saved)simulation=structuredClone(saved);activeForm=form;const project=screens(files),matches=project.entries.filter(s=>s.links.some(f=>f.id===form.id));const target=sceneForForm(project.entries,form);if(!preserve&&!saved){const titleField=form.fields.find(f=>f.kind==='title'),prefix=titleField?.parts?.slice(0,titleField.parts.indexOf(null)).join('');const keep=form.titlePattern&&prefix&&simulation.formTitle?.startsWith(prefix);simulation={...simulation,formTitle:keep?simulation.formTitle:titleSample(form),formBody:keep?simulation.formBody||'':fieldSample(form.fields.find(f=>f.kind==='body')),formButtons:keep?formButtons(simulation,form):formButtons({},form)}};syncSimulation();if(target){current=target.file;selection=route?.screen.id===target.id?route.node.id:target.node.id;expanded.add(target.id);render();$('screenName').textContent=(form.displayTitle||stripFormatting(form.title))+' · 自定义表单';if($('canvas').querySelectorAll('.control').length>1)return;toast('该布局缺少可渲染的模板，暂显示标准表单。');}render();$('canvas').replaceChildren();$('screenName').textContent=form.title+' · '+(matches.length>1?'多个布局候选，暂用标准表单':'标准表单模拟');const box=document.createElement('div');box.className='form-simulation';const title=document.createElement('h2');paintText(title,simulation.formTitle??form.title);box.append(title);const previewFields=[{kind:'body',text:simulation.formBody||''},...formButtons(simulation,form).map(v=>({...v,kind:'button'}))];for(const field of previewFields){if(field.kind==='title')continue;const el=field.kind==='button'?button('',()=>{if(mode==='preview'){ $('clickResult').textContent='点击：button.form_button_click · 序号：'+field.index;followButton(form,field.index)}else inspectScript(form,field)}):document.createElement('p');if(field.texture){const show=()=>{const found=textureResource(files,form.file,field.texture);if(found.path){const img=document.createElement('img'),url=textureURL(found.path);img.src=url;img.alt='';el.prepend(img)}else if(found.pending)loadTextures([found.official]).then(count=>{if(count&&el.isConnected)show()})};show()}const label=document.createElement('span');paintText(label,field.dynamic?'[动态内容]':field.text);el.append(label);box.append(el)}$('canvas').append(box);const buttons=box.querySelectorAll('button').length;$('collectionStats').textContent=`按钮数据 ${formButtons(simulation,form).length} 项 · 标准表单按钮 ${buttons} 个`;$('controlStats').textContent='标准表单模拟（未使用 JSON UI 集合布局）';inspectScript(form);}
 function inspectScript(form,field){$('properties').replaceChildren();const h=document.createElement('h3');h.textContent=stripFormatting(field?field.text:form.title);const note=document.createElement('small');note.textContent='脚本：'+form.file+':'+form.line+'。'+(form.items.length?'候选触发物品：'+form.items.join('、'):'未识别到确定的物品触发入口。')+' 标准脚本表单字段暂只读；动态逻辑不执行。';$('properties').append(h,note);}
 function followButton(form,index){const jump=form.jumps.find(j=>j.index===index),target=jump&&screens(files).forms.find(f=>f.id===jump.target);if(target)showForm(target);else toast('该按钮的跳转无法静态确定，未执行游戏脚本。');}
-function activateControl(n,ns){let b=n;while(b&&b.obj.type!=='button')b=b.parent;if(!b)return;const item=runtimeNodes.get(b.id);if(item?._containerIndex!==undefined){$('clickResult').textContent='容器格子序号：'+item._containerIndex+' · '+(item._containerItem?.name||'空格');return;}if(scriptRuntime.running&&runtimeForm&&[b.obj.$pressed_button_name,...(b.obj.button_mappings||[]).map(m=>m.to_button_id)].some(id=>['button.menu_exit','button.menu_cancel','button.close'].includes(id))){scriptRuntime.respond({canceled:true});return;}const index=item?._collectionIndex;const buttonId=b.obj.button_mappings?.find(m=>m.from_button_id==='button.menu_select')?.to_button_id||'button.form_button_click';$('clickResult').textContent='点击：'+buttonId+' · 序号：'+(index??'未绑定集合');if(index===undefined){toast('该按钮没有可确定的集合序号。');return}if(scriptRuntime.running&&runtimeForm&&simulation.formTitle===runtimeForm.title){scriptRuntime.respond({selection:index});return;}if(activeForm)followButton(activeForm,index);else toast('已记录按钮序号；当前没有关联脚本跳转。');}
+function activateControl(n,ns){let b=n;while(b&&b.obj.type!=='button')b=b.parent;if(!b)return;const item=runtimeNodes.get(b.id);if(item?._containerIndex!==undefined){$('clickResult').textContent='容器格子序号：'+item._containerIndex+' · '+(item._containerItem?.name||'空格');if(scriptRuntime.running&&runtimeContainer&&!runtimeForm&&item._context?._collectionName==='container_items')scriptRuntime.click(item._containerIndex);return;}if(scriptRuntime.running&&runtimeForm&&[b.obj.$pressed_button_name,...(b.obj.button_mappings||[]).map(m=>m.to_button_id)].some(id=>['button.menu_exit','button.menu_cancel','button.close'].includes(id))){scriptRuntime.respond({canceled:true});return;}const index=item?._collectionIndex;const buttonId=b.obj.button_mappings?.find(m=>m.from_button_id==='button.menu_select')?.to_button_id||'button.form_button_click';$('clickResult').textContent='点击：'+buttonId+' · 序号：'+(index??'未绑定集合');if(index===undefined){toast('该按钮没有可确定的集合序号。');return}if(scriptRuntime.running&&runtimeForm&&simulation.formTitle===runtimeForm.title){scriptRuntime.respond({selection:index});return;}if(activeForm)followButton(activeForm,index);else toast('已记录按钮序号；当前没有关联脚本跳转。');}
 function startDrag(e,n,el,previewMove){
   if($('animationEnabled').checked||!sourcePath(n)||fileProtection().locked||mode!=='edit'||e.button!==0||!at(data().data,sourcePath(n)))return;
   e.stopPropagation();
