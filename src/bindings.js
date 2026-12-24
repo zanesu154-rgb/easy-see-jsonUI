@@ -13,7 +13,7 @@ const containerDefaults = Object.fromEntries([
   '#bundle_selected_item_visible','#show_bundle_tooltip_hover','#show_bundle_tooltip_pocket',
   '#show_bundle_item_slot','#item_durability_visible',
   '#selected_item_durability_visible','#item_storage_visible','#selected_item_storage_visible',
-  '#progress_bar_visible','#touch_progress_bar_visible',
+  '#progress_bar_visible','#touch_progress_bar_visible','#toggle_state',
   '#safezone_outer_left','#safezone_inner_left','#safezone_outer_right','#safezone_inner_right',
   '#safezone_outer_top','#safezone_inner_top','#safezone_outer_bottom','#safezone_inner_bottom'
 ].map(name=>[name,false]));

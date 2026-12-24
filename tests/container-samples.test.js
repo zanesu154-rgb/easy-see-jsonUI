@@ -117,3 +117,36 @@ test('a scroll box covers the visible share of the content',()=>{
  assert.equal(height(),25);
  main.controls[0].port.controls[0].content.size[1]=50;assert.equal(height(),100);
 });
+
+// Shapes of a quest book whose script decides what to show from item names.
+const part=(slot,names,controls=[],extra={})=>({type:'collection_panel',collection_name:'container_items',collection_index:slot,bindings:visible(names.length===1?has(names[0]):`(${names.map(has).join(' and ')})`),controls,...extra});
+const backdrop={frame:{type:'image',size:['100%','100%'],texture:'textures/frame'}},label=text=>({type:'label',text});
+const samples=controls=>containerPages({type:'screen',controls}).map(item=>({id:item.id,names:item.items.map(entry=>entry?.name)}));
+const overlayOff={binding_type:'view',source_property_name:"((#hover_text - '|overlay|') = #hover_text)",target_property_name:'#enabled'};
+const withOverlay=control=>({...control,bindings:[...control.bindings,overlayOff]});
+const quest=id=>({['page_'+id]:withOverlay(part(0,['page:'+id+'|'],[backdrop,{title:label('chapter.'+id)}],{size:[300,200]}))});
+
+test('a board with its own backdrop is a page, not a part of every other page',()=>{
+ const board={board:withOverlay(part(0,['|board:0|'],[backdrop,{title:label('board.title')},{red:part(1,['|urg:red|'],[{mark:{type:'image'}}])},{plate:part(1,['|bty:'],[{press:{type:'button'}}])},
+  {ink:part(1,['|ink:dark|'],[{name:label('one')}])},{pale:part(1,['|ink:light|'],[{name:label('one')}])}],{size:[300,200]}))};
+ const found=samples([quest('aaa'),quest('bbb'),board]);
+ assert.deepEqual(found.map(item=>item.id),['page_aaa','page_bbb','board']);
+ assert.deepEqual(found[0].names,['page:aaa|']);
+ assert.equal(found[2].names[0],'|board:0|');assert.match(found[2].names[1],/\|ink:dark\|/);assert.match(found[2].names[1],/\|bty:/);assert.doesNotMatch(found[2].names[1],/ink:light|urg:/);
+});
+
+test('a detail opens over the page its name mentions, and a blocking dialog stays closed',()=>{
+ const shield={shield:{type:'input_panel',size:['100%','100%']}};
+ const detail=id=>({['detail_'+id]:part(0,['|detail:'+id+'-8|'],[backdrop,{title:label('quest.'+id)},{confirm:part(5,['|confirm|'],[shield,{ok:label('确认')}])},{state:part(5,['|locked|'],[{text:label('未解锁')}])}],{size:[200,100]})});
+ const found=samples([quest('aaa'),quest('bbb'),detail('aaa'),detail('bbb')]);
+ assert.deepEqual(found[2].names,['page:aaa||detail:aaa-8|',undefined,undefined,undefined,undefined,'|locked|']);
+ assert.equal(found[3].names[0],'page:bbb||detail:bbb-8|');
+});
+
+test('list rows that print the item name show the titles the page can open',()=>{
+ const row=slot=>({['row_'+slot]:{type:'panel',controls:[{caption:{type:'label',text:'#text',collection_index:slot,bindings:[{binding_type:'collection',binding_collection_name:'container_items',binding_name:'#hover_text'},view("(#hover_text - ('%.96s' * #hover_text))",'#text')]}}]}});
+ const entry=id=>({[id]:part(0,['|detail:'+id+'|'],[{title:label('quest.'+id)}])});
+ const [found]=samples([{journal:part(0,['|journal:'],[backdrop,{list:{type:'panel',controls:[{one:part(0,['|journal:trail|'],[row(3),row(4)])}]}},entry('first'),entry('second')],{size:[300,200]})}]);
+ assert.equal(found.names[0],'|journal:trail||detail:first|');
+ assert.deepEqual(found.names.slice(3).map(name=>[name.length>96,name.slice(96)]),[[true,'quest.first'],[true,'quest.second']]);
+});
