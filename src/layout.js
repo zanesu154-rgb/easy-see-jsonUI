@@ -2,6 +2,7 @@ import {resolveSize,usesUnit} from './engine/size.js';
 import {localize} from './engine/language.js';
 import {runtimeObject} from './bindings.js';
 import {toggleStates} from './toggles.js';
+import {controlFinder,lazyRuntime} from './control-sources.js';
 import {layoutText,glyphAdvance} from './text-layout.js';
 
 const anchors = {top_left:[0,0],top_middle:[.5,0],top_right:[1,0],left_middle:[0,.5],center:[.5,.5],right_middle:[1,.5],bottom_left:[0,1],bottom_middle:[.5,1],bottom_right:[1,1]};
@@ -11,17 +12,23 @@ export const contentDimension = value => usesUnit(value,'%c','%cm');
 export function textExtent(obj,maxWidth=Infinity,measure=glyphAdvance){const {w,h}=layoutText(obj,maxWidth,measure);return {w,h};}
 
 // Measure children before content-sized parents; layout percentages afterward.
-export function layoutScene(ns, rootId, {width,height,form,simulation = {},mode = 'edit',measureText,texts,toggleChoices} = {}) {
+export function layoutScene(ns, rootId, {width,height,form,simulation = {},mode = 'edit',measureText,texts,toggleChoices,restingOffset} = {}) {
   const root = ns.find(n=>n.id===rootId);
   const relevant = root ? ns.filter(n=>n.path[0]===root.path[0]) : [];
   const runtime = new Map(), children = new Map(), sizes = new Map(), rects = new Map();
   const toggles = toggleStates(relevant,toggleChoices);
+  const find=controlFinder(relevant);
+  const evaluate=lazyRuntime(relevant,(n,context)=>runtimeObject(n.obj,form,simulation,context,(name,binding)=>{
+    const toggle=binding.source_property_name.includes('#toggle_state')&&toggles.source(n,name);if(toggle)return toggle;
+    const target=find(n,name,binding.resolve_sibling_scope===true);return target&&evaluate(target)?._own;
+  }));
   for (const n of relevant) {
     if (n.parent && (!runtime.has(n.parent.id) || runtime.get(n.parent.id)._layoutHidden || runtime.get(n.parent.id)._missingDataPlaceholder)) continue;
-    const o = runtimeObject(n.obj,form,simulation,n.parent?runtime.get(n.parent.id)._context:{},name=>toggles.source(n,name));
+    const o = evaluate(n);
     if(texts&&o.localize!==false&&typeof o.text==='string')o.text=localize(texts,o.text);
     o._missingDataPlaceholder=mode==='edit'&&o._collectionMissing;
     o._layoutHidden = o.ignored === true || o.visible === false && !(mode==='edit' && o._collectionMissing);
+    const rest=restingOffset?.(o);if(rest)o._restOffset=rest;
     runtime.set(n.id,o);
     if(n.parent) { const list=children.get(n.parent.id)||[];list.push(n);children.set(n.parent.id,list); }
   }
@@ -106,7 +113,7 @@ export function layoutScene(ns, rootId, {width,height,form,simulation = {},mode 
   function place(n,p,stack) {
     const o=runtime.get(n.id),size=sizes.get(n.id);if(!o||o._layoutHidden||!size)return;
     const {w,h}=size,a=anchors[o.anchor_from]||anchors.center,b=anchors[o.anchor_to]||anchors.center;
-    const shift=axis=>resolveSize(o.offset?.[axis],{'%':axis?p.h:p.w,'%x':w,'%y':h});
+    const shift=axis=>resolveSize((o._restOffset||o.offset)?.[axis],{'%':axis?p.h:p.w,'%x':w,'%y':h});
     const r={x:p.x+p.w*a[0]-w*b[0]+shift(0),y:p.y+p.h*a[1]-h*b[1]+shift(1),w,h,visible:true};
     if(stack)r[stack.horizontal?'x':'y']=(stack.horizontal?p.x:p.y)+stack.used+shift(stack.horizontal?0:1);
     rects.set(n.id,r);

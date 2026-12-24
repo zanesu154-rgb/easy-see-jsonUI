@@ -17,15 +17,23 @@ export function presentScene(ns,scene,states=new Map()){
     if(parentObj?.type==='button')visible=visible&&buttonControlVisible(parentObj,n.name,states.get(n.parent.id)||'default');
     if(parentObj?.type==='toggle')visible=visible&&toggleControlVisible(parentObj,n.name,states.get(n.parent.id)||'default',scene.toggles?.checked.get(n.parent.id));
     const ownLayer=Number(obj.layer),ownAlpha=typeof obj.alpha==='number'&&Number.isFinite(obj.alpha)?Math.max(0,Math.min(1,obj.alpha)):1;
-    const clip=intersectRect(parent?.clip,parentObj?.clips_children===true?scene.rects.get(n.parent.id):null);
+    const clip=intersectRect(parent?.childClip,parentObj?.clips_children===true?scene.rects.get(n.parent.id):null);
     output.set(n.id,{
-      rect,visible,clip,
+      rect,visible,clip:intersectRect(clip,spriteClip(rect,obj)),childClip:clip,
       layer:(parent?.layer||0)+(Number.isFinite(ownLayer)?ownLayer:0),
       opacity:(parent?.opacity??1)*ownAlpha,
       color:Array.isArray(obj.color)?obj.color:parent?.color
     });
   }
   return output;
+}
+
+// "clip_ratio" is the share of an image that is cut away; what remains sits at "clip_direction".
+export function spriteClip(rect,obj){
+  const cut=Number(obj.clip_ratio);if(obj.type!=='image'||typeof obj.clip_ratio==='string'||!Number.isFinite(cut)||cut<=0)return null;
+  const keep=1-Math.min(1,cut),direction=obj.clip_direction,across=direction!=='up'&&direction!=='down',along=direction==='center';
+  const w=across?rect.w*keep:rect.w,h=!across||along?rect.h*keep:rect.h;
+  return {x:along?rect.x+(rect.w-w)/2:direction==='right'?rect.x+rect.w-w:rect.x,y:along?rect.y+(rect.h-h)/2:direction==='down'?rect.y+rect.h-h:rect.y,w,h};
 }
 
 export function clipInsets(rect,clip){

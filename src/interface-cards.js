@@ -1,3 +1,4 @@
+import {restingOffsets} from './animations.js';
 import {gameFontFamily} from './game-font.js';
 import {resolveProject,resolveScene} from './resolver.js';
 import {nodes} from './core.js';
@@ -20,7 +21,7 @@ export function cardAnalysis(files,screen,simulation,route){
   // Layout and counts must use this branch, including hidden descendants, rather
   // than every sibling under long_form. Keep original paths for diagnostics.
   const ns=route?all.filter(n=>nodeContains(route.node,n)).map(n=>n.id===rootId?{...n,parent:null}:n):all;
-  const scene=layoutScene(ns,rootId,{width:640,height:360,simulation,mode:'preview',texts:languageTexts(files)}),presentation=presentScene(ns,scene);
+  const scene=layoutScene(ns,rootId,{width:640,height:360,simulation,mode:'preview',texts:languageTexts(files),restingOffset:restingOffsets(files,screen.file)}),presentation=presentScene(ns,scene);
   let issues=sceneIssues({parsed:{data:resolved.data},resolved,ns,runtime:scene.runtime,files,file:screen.file,rootName:screen.node.name,layoutIssues:scene.issues});
   if(route)issues=issues.filter(issue=>!issue.path&&!issue.paths?.length||(issue.paths||[issue.path]).some(path=>path.every((part,i)=>route.node.path[i]===part)||route.node.path.every((part,i)=>path[i]===part)));
   const content=route?.kind==='container'?packContent(ns,resolved.origins,screen.node.name):null;

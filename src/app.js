@@ -27,6 +27,7 @@ import {presentScene,clipInsets,pointInRect} from './scene-presentation.js';
 import {scrollViews,scrolledRects,scrollViewAt,clampScroll} from './scroll.js';
 import {PreviewFont} from './preview-font.js';
 import {collectionStats} from './collection-stats.js';
+import {restingOffsets} from './animations.js';
 import {paintGameText} from './text-layout.js';
 import {SourceDrafts} from './source-drafts.js';
 import {mergeImport} from './import-resources.js';
@@ -291,7 +292,7 @@ function draw(ns,collectionWarnings=[]) {
   Object.assign(canvas.style,{width:w+'px',height:h+'px',transform:`scale(${zoom})`});
   canvas.dataset.scale=zoom;$('stage').style.width=w*zoom+'px';$('stage').style.height=h*zoom+'px';
   let root=ns.find(n=>n.id===selection);while(root?.parent)root=root.parent;
-  const scene=layoutScene(ns,root?.id,{width:w,height:h,form:activeForm,simulation,mode,measureText:previewFont.measure,texts:languageTexts(files),toggleChoices:screenToggles()});
+  const scene=layoutScene(ns,root?.id,{width:w,height:h,form:activeForm,simulation,mode,measureText:previewFont.measure,texts:languageTexts(files),toggleChoices:screenToggles(),restingOffset:restingOffsets(files,current)});
   runtimeNodes=scene.runtime;
   const views=scrollViews(ns,scene),baseRects=scene.rects,offsets=screenScrolls();
   for(const view of views)if(offsets.has(view.id))offsets.set(view.id,clampScroll(view,offsets.get(view.id)));
@@ -379,7 +380,7 @@ function draw(ns,collectionWarnings=[]) {
       document.querySelector('.tree-item.active[data-node]')?.scrollIntoView({block:'nearest'});
     };
     // Unchanged controls stay in place, so their pictures and hover states carry over.
-    const at=canvas.childNodes[elements.size-1];if(at!==el)canvas.insertBefore(el,at||null);
+    const at=canvas.childNodes[elements.size-1];if(at&&at===known&&at!==el)at.replaceWith(el);else if(at!==el)canvas.insertBefore(el,at||null);
     if(kept&&states.has(n.id)&&el.dataset.buttonState)states.set(n.id,el.dataset.buttonState);
   }
   while(canvas.childNodes.length>elements.size)canvas.lastChild.remove();
@@ -406,7 +407,7 @@ function draw(ns,collectionWarnings=[]) {
 }
 // Everything that decides how one control is drawn. Position, visibility and stacking are applied separately.
 function controlSignature(o,context,textureKey){
-  const skipped=['controls','bindings','variables','anims','offset','_containerItem','_context','_trace','_eventContext','_eventTick'];
+  const skipped=['controls','bindings','variables','anims','offset','_restOffset','_containerItem','_context','_trace','_eventContext','_eventTick'];
   const own=Object.entries(o).filter(([key,value])=>value!==undefined&&!key.startsWith('$')&&!skipped.includes(key));
   return JSON.stringify([context,own,o.type==='image'&&typeof o.texture==='string'&&o.texture?textureKey(o.texture):null,o._containerSlot&&o._containerTexture?[textureKey(o._containerTexture),o._containerItem?.count]:null]);
 }

@@ -1,4 +1,4 @@
-const baseName=name=>typeof name==='string'?name.split('@')[0]:'';
+export const baseName=name=>typeof name==='string'?name.split('@')[0]:'';
 const STATES=['unchecked','checked','unchecked_hover','checked_hover','unchecked_locked','checked_locked','unchecked_locked_hover','checked_locked_hover'];
 
 // A toggle holds one child per state and shows exactly one of them.
@@ -11,7 +11,7 @@ export function toggleControlVisible(toggle,childName,state='default',checked=fa
 }
 
 // "$toggle_name@common.toggle" takes its real name from a variable set here or further out.
-function controlName(node){
+export function controlName(node){
  const name=baseName(node.name);if(!name.startsWith('$'))return name;
  for(let n=node;n;n=n.parent)for(const key of [name,name+'|default'])if(typeof n.obj?.[key]==='string')return baseName(n.obj[key]);
  return name;
