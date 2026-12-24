@@ -18,6 +18,9 @@ const containerDefaults = Object.fromEntries([
   '#safezone_outer_top','#safezone_inner_top','#safezone_outer_bottom','#safezone_inner_bottom'
 ].map(name=>[name,false]));
 
+// The game opens these HUD confirmation dialogs itself, only while the player edits the touch layout.
+const engineDefaults = {'#reset_modal_visible':false,'#close_without_saving_modal_visible':false};
+
 const properties = new Set(['visible', 'text', 'texture', 'alpha', 'color', 'size', 'offset']);
 
 export function runtimeObject(obj, form, simulation = {}, parentContext = {}, sources) {
@@ -25,6 +28,7 @@ export function runtimeObject(obj, form, simulation = {}, parentContext = {}, so
   const body = simulation.formBody ?? form?.fields.find(f => f.kind === 'body')?.text ?? '';
   const scope = collectionScope(obj, parentContext, simulation, form);
   const context = {
+    ...engineDefaults,
     ...(simulation.containerTitle!==undefined||scope.containerIndex!==undefined?containerDefaults:{}),
     ...simulationVariables(simulation),
     '#using_touch':simulation.touch??false,
