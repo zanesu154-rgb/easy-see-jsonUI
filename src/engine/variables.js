@@ -15,6 +15,9 @@ function passThrough(value,key,outer){
 
 /** Build the variables visible to a control: inherited scope, defaults, own values, then matching `requires` rules. */
 export function applyVariables(scope,obj,{globals={},trace=[],path=[]}={}){
+ // Most controls set no variables. Large packs carry hundreds in scope, so share it instead of copying.
+ const entries=Object.entries(obj||{}).filter(([key])=>key.startsWith('$'));
+ if(!entries.length&&!obj?.variables)return scope;
  const result={...scope};
  const assign=(key,value)=>{
   value=passThrough(value,key,Object.hasOwn(result,key)?result[key]:globals[key]);
@@ -23,9 +26,8 @@ export function applyVariables(scope,obj,{globals={},trace=[],path=[]}={}){
   if(value===undefined)return;
   result[key]=value;
  };
- const entries=Object.entries(obj||{});
- for(const [key,value]of entries)if(key.startsWith('$')&&key.endsWith('|default')&&!Object.hasOwn(result,key.slice(0,-8)))assign(key.slice(0,-8),value);
- for(const [key,value]of entries)if(key.startsWith('$')&&!key.endsWith('|default'))assign(key,value);
+ for(const [key,value]of entries)if(key.endsWith('|default')&&!Object.hasOwn(result,key.slice(0,-8)))assign(key.slice(0,-8),value);
+ for(const [key,value]of entries)if(!key.endsWith('|default'))assign(key,value);
  for(const [index,rule]of ruleList(obj?.variables).entries()){
   if(!record(rule))continue;
   const evaluated=rule.requires===undefined?{value:true}:typeof rule.requires==='boolean'?{value:rule.requires}:evaluate(String(rule.requires),result,globals);

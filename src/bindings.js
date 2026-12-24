@@ -20,7 +20,7 @@ const containerDefaults = Object.fromEntries([
 
 const properties = new Set(['visible', 'text', 'texture', 'alpha', 'color', 'size', 'offset']);
 
-export function runtimeObject(obj, form, simulation = {}, parentContext = {}) {
+export function runtimeObject(obj, form, simulation = {}, parentContext = {}, sources) {
   const title = simulation.formTitle ?? form?.title ?? '';
   const body = simulation.formBody ?? form?.fields.find(f => f.kind === 'body')?.text ?? '';
   const scope = collectionScope(obj, parentContext, simulation, form);
@@ -74,7 +74,9 @@ export function runtimeObject(obj, form, simulation = {}, parentContext = {}) {
       else if(binding.binding_name_override){assign(binding.binding_name_override,evaluated.value);trace.push({expression:name,target:binding.binding_name_override,...evaluated});}
     }
     if (typeof binding.source_property_name !== 'string') continue;
-    const evaluated = expression(binding.source_property_name, context);
+    // "source_control_name" reads the property of another control.
+    const source = typeof binding.source_control_name === 'string' && sources?.(binding.source_control_name);
+    const evaluated = expression(binding.source_property_name, source ? {...context, ...source} : context);
     trace.push({expression: binding.source_property_name, target: binding.target_property_name, ...evaluated});
     if (!evaluated.error && binding.target_property_name) assign(binding.target_property_name, evaluated.value);
   }

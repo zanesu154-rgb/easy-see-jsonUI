@@ -91,7 +91,7 @@ export function expandDocument(files,file,{rootName,context={}}={}){
    result[key]=key==='modifications'||key==='variables'?v:value(v);
   }
   // Bindings read variables from the control or its ancestors, so only changed values are repeated here.
-  for(const [key,v]of Object.entries(vars))if(key.startsWith('$')&&(v!==scope[key]||path.length===1))result[key]=value(v);
+  if(vars!==scope||path.length===1)for(const [key,v]of Object.entries(vars))if(key.startsWith('$')&&(v!==scope[key]||path.length===1))result[key]=value(v);
   origins.set(JSON.stringify(path),{file:own.file,template:layers.findLast(layer=>layer.name.includes('@'))?.name.split('@')[1],path:own.path});
   let controls=flat.controls;
   if(!controls&&Object.hasOwn(flat.raw,'controls')){
