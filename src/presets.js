@@ -10,6 +10,10 @@ export function validateSimulation(value){
    if(!item||typeof item!=='object'||Array.isArray(item)||item.name!==undefined&&typeof item.name!=='string'||item.texture!==undefined&&typeof item.texture!=='string'||item.count!==undefined&&(!Number.isInteger(item.count)||item.count<0))throw Error(key+' 的物品可填写字符串 name、texture 和非负整数 count');
   }
  }
+ if(value.collections!==undefined){
+  if(!value.collections||typeof value.collections!=='object'||Array.isArray(value.collections))throw Error('collections 需要对象，键为集合名，值为数组');
+  for(const [name,items]of Object.entries(value.collections))if(!Array.isArray(items)||items.length>500||items.some(item=>!item||typeof item!=='object'||Array.isArray(item)))throw Error('collections.'+name+' 需要最多 500 项的对象数组');
+ }
  return value;
 }
 export class Presets{

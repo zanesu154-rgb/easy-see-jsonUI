@@ -16,6 +16,15 @@ function value(v,context){
  }
  return v;
 }
+// Where a control stands while nothing is playing, when its offset is an animation such as "@hud.slide_in":
+// the end of that movement, or its start if the animation still waits for an event.
+export function restingOffsets(files,file){
+ return obj=>{
+  if(typeof obj.offset!=='string'||!obj.offset.startsWith('@'))return undefined;
+  const animation=resolveTemplate(files,file,obj.offset)?.obj;if(animation?.anim_type!=='offset')return undefined;
+  const rest=value(animation.play_event?animation.from:animation.to,obj._context||{});return Array.isArray(rest)?rest:undefined;
+ };
+}
 export function compileAnimations(files,file,ns,runtime,{event=''}={}){
  const tracks=[],warnings=new Set(),events=new Set(),templates=new Map();
  const find=ref=>{if(!templates.has(ref))templates.set(ref,resolveTemplate(files,file,ref)?.obj);return templates.get(ref);};
@@ -69,8 +78,9 @@ export function animateScene(ns,base,compiled,time){
   const rect=base.rects.get(n.id),obj=base.runtime.get(n.id);if(!rect||!obj)continue;
   const sampled=values.get(n.id),parent=n.parent&&base.rects.get(n.parent.id),inherited=shifts.get(n.parent?.id)||[0,0];let [x,y]=inherited;
   if(Array.isArray(sampled?.offset)){
-   x+=dimension(sampled.offset[0],parent?.w||rect.w)-dimension(obj.offset?.[0],parent?.w||rect.w);
-   y+=dimension(sampled.offset[1],parent?.h||rect.h)-dimension(obj.offset?.[1],parent?.h||rect.h);
+   const rest=obj._restOffset||obj.offset;
+   x+=dimension(sampled.offset[0],parent?.w||rect.w)-dimension(rest?.[0],parent?.w||rect.w);
+   y+=dimension(sampled.offset[1],parent?.h||rect.h)-dimension(rest?.[1],parent?.h||rect.h);
   }
   shifts.set(n.id,[x,y]);rects.set(n.id,{...rect,x:rect.x+x,y:rect.y+y});
   if(sampled||hidden.has(n.id))runtime.set(n.id,{...obj,...(typeof sampled?.alpha==='number'?{alpha:sampled.alpha}:{}),_animationHidden:hidden.has(n.id)});

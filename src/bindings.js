@@ -16,12 +16,14 @@ const containerDefaults = Object.fromEntries([
   '#progress_bar_visible','#touch_progress_bar_visible','#toggle_state',
   '#safezone_outer_left','#safezone_inner_left','#safezone_outer_right','#safezone_inner_right',
   '#safezone_outer_top','#safezone_inner_top','#safezone_outer_bottom','#safezone_inner_bottom'
-].map(name=>[name,false]));
+].map(name=>[name,false]).concat([['#container_item_background',0]]));
 
 // The game opens these HUD confirmation dialogs itself, only while the player edits the touch layout.
 const engineDefaults = {'#reset_modal_visible':false,'#close_without_saving_modal_visible':false};
 
-const properties = new Set(['visible', 'text', 'texture', 'alpha', 'color', 'size', 'offset']);
+const properties = new Set(['visible', 'text', 'texture', 'alpha', 'color', 'size', 'offset', 'enabled', 'clip_ratio', 'grayscale']);
+// State a property bag can start with; text and textures refer to their bag entry by name instead.
+const initialState = new Set(['visible', 'enabled', 'clip_ratio']);
 
 export function runtimeObject(obj, form, simulation = {}, parentContext = {}, sources) {
   const title = simulation.formTitle ?? form?.title ?? '';
@@ -52,14 +54,20 @@ export function runtimeObject(obj, form, simulation = {}, parentContext = {}, so
   for (const [key, value] of Object.entries(obj)) {
     if (key.startsWith('$')) context[key.replace(/\|default$/, '')] = value;
   }
-  const result = {...obj}, trace = [];
+  const result = {...obj}, trace = [], own = {};
+  for (const [key, value] of Object.entries(obj.property_bag && typeof obj.property_bag === 'object' && !Array.isArray(obj.property_bag) ? obj.property_bag : {})) {
+    if (!key.startsWith('#') || typeof value === 'string' && value.startsWith('$')) continue;
+    const initial = Object.hasOwn(simulation.bindings || {}, key) ? simulation.bindings[key] : value;
+    context[key] = own[key] = initial;
+    if (initialState.has(key.slice(1))) result[key.slice(1)] = initial;
+  }
   if (typeof result.ignored === 'string') {
     const evaluated = expression(result.ignored, context);
     trace.push({expression: result.ignored, target: 'ignored', ...evaluated});
     if (!evaluated.error) result.ignored = evaluated.value;
   }
   const assign = (target, value) => {
-    context[target] = value;
+    context[target] = own[target] = value;
     const key = target.replace(/^#/, '');
     if (properties.has(key)) result[key] = value;
   };
@@ -76,10 +84,13 @@ export function runtimeObject(obj, form, simulation = {}, parentContext = {}, so
       }else evaluated={error:'缺少模拟值 '+name};
       if(evaluated.error)trace.push({expression:name,...evaluated});
       else if(binding.binding_name_override){assign(binding.binding_name_override,evaluated.value);trace.push({expression:name,target:binding.binding_name_override,...evaluated});}
+      else own[name]=evaluated.value;
     }
     if (typeof binding.source_property_name !== 'string') continue;
     // "source_control_name" reads the property of another control.
-    const source = typeof binding.source_control_name === 'string' && sources?.(binding.source_control_name);
+    let sourceName = binding.source_control_name;
+    if (typeof sourceName === 'string' && sourceName.startsWith('$')) sourceName = context[sourceName];
+    const source = typeof sourceName === 'string' && sources?.(sourceName, binding);
     const evaluated = expression(binding.source_property_name, source ? {...context, ...source} : context);
     trace.push({expression: binding.source_property_name, target: binding.target_property_name, ...evaluated});
     if (!evaluated.error && binding.target_property_name) assign(binding.target_property_name, evaluated.value);
@@ -92,10 +103,14 @@ export function runtimeObject(obj, form, simulation = {}, parentContext = {}, so
     }
   }
   if (typeof result.texture === 'string' && Object.hasOwn(context, result.texture)) result.texture = context[result.texture];
-  return {
+  const output = {
     ...result, visible: scope.missing ? false : result.visible,
     _containerIndex:scope.containerIndex,_containerItem:scope.item,_containerTexture:scope.item?.texture,
     _collectionIndex: scope.index, _collectionMissing: scope.missing || false,
     _trace: trace, _context: context
   };
+  // What other controls can read from this one. Not enumerable, so it never counts as part of the control itself.
+  for (const key of ['visible', 'enabled', 'text', 'texture']) if (output[key] !== undefined) own['#' + key] ??= output[key];
+  own['#visible'] ??= true;
+  return Object.defineProperty(output, '_own', {value: own});
 }

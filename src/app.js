@@ -27,6 +27,7 @@ import {presentScene,clipInsets,pointInRect} from './scene-presentation.js';
 import {scrollViews,scrolledRects,scrollViewAt,clampScroll} from './scroll.js';
 import {PreviewFont} from './preview-font.js';
 import {collectionStats} from './collection-stats.js';
+import {restingOffsets} from './animations.js';
 import {paintGameText} from './text-layout.js';
 import {SourceDrafts} from './source-drafts.js';
 import {mergeImport} from './import-resources.js';
@@ -291,7 +292,7 @@ function draw(ns,collectionWarnings=[]) {
   Object.assign(canvas.style,{width:w+'px',height:h+'px',transform:`scale(${zoom})`});
   canvas.dataset.scale=zoom;$('stage').style.width=w*zoom+'px';$('stage').style.height=h*zoom+'px';
   let root=ns.find(n=>n.id===selection);while(root?.parent)root=root.parent;
-  const scene=layoutScene(ns,root?.id,{width:w,height:h,form:activeForm,simulation,mode,measureText:previewFont.measure,texts:languageTexts(files),toggleChoices:screenToggles()});
+  const scene=layoutScene(ns,root?.id,{width:w,height:h,form:activeForm,simulation,mode,measureText:previewFont.measure,texts:languageTexts(files),toggleChoices:screenToggles(),restingOffset:restingOffsets(files,current)});
   runtimeNodes=scene.runtime;
   const views=scrollViews(ns,scene),baseRects=scene.rects,offsets=screenScrolls();
   for(const view of views)if(offsets.has(view.id))offsets.set(view.id,clampScroll(view,offsets.get(view.id)));
@@ -331,7 +332,7 @@ function draw(ns,collectionWarnings=[]) {
       if(o.clips_children===true)el.style.overflow='hidden';
       if(Array.isArray(o.color))el.style.color=`rgb(${o.color.slice(0,3).map(c=>Math.round(c*255)).join(',')})`;
       if(!o._missingDataPlaceholder&&(o.type==='label'||o.type==='button')) {
-        const label=document.createElement('div');label.className='control-text';paintGameText(label,o,scene.textLayouts.get(n.id),{family:previewFont.family,bitmap:previewFont.bitmap,stretch:$('stretchGlyphs').checked});el.append(label);
+        const label=document.createElement('div');label.className='control-text';paintGameText(label,o,scene.textLayouts.get(n.id),{family:previewFont.family,bitmap:previewFont.bitmap,stretch:$('stretchGlyphs').checked&&!previewFont.natural});el.append(label);
         Object.assign(el.style,{display:'flex',alignItems:'center',justifyContent:'center'});
         label.style.textAlign=o.text_alignment||(o.type==='label'?'left':'center');
         if(o.type==='label'){label.style.width='100%';el.style.alignItems='flex-start';}
@@ -379,7 +380,7 @@ function draw(ns,collectionWarnings=[]) {
       document.querySelector('.tree-item.active[data-node]')?.scrollIntoView({block:'nearest'});
     };
     // Unchanged controls stay in place, so their pictures and hover states carry over.
-    const at=canvas.childNodes[elements.size-1];if(at!==el)canvas.insertBefore(el,at||null);
+    const at=canvas.childNodes[elements.size-1];if(at&&at===known&&at!==el)at.replaceWith(el);else if(at!==el)canvas.insertBefore(el,at||null);
     if(kept&&states.has(n.id)&&el.dataset.buttonState)states.set(n.id,el.dataset.buttonState);
   }
   while(canvas.childNodes.length>elements.size)canvas.lastChild.remove();
@@ -406,7 +407,7 @@ function draw(ns,collectionWarnings=[]) {
 }
 // Everything that decides how one control is drawn. Position, visibility and stacking are applied separately.
 function controlSignature(o,context,textureKey){
-  const skipped=['controls','bindings','variables','anims','offset','_containerItem','_context','_trace','_eventContext','_eventTick'];
+  const skipped=['controls','bindings','variables','anims','offset','_restOffset','_containerItem','_context','_trace','_eventContext','_eventTick'];
   const own=Object.entries(o).filter(([key,value])=>value!==undefined&&!key.startsWith('$')&&!skipped.includes(key));
   return JSON.stringify([context,own,o.type==='image'&&typeof o.texture==='string'&&o.texture?textureKey(o.texture):null,o._containerSlot&&o._containerTexture?[textureKey(o._containerTexture),o._containerItem?.count]:null]);
 }
@@ -768,7 +769,8 @@ $('simulationFile').onchange=async event=>{
 
 
 $('importFont').onclick=()=>$('fontFile').click();
-$('resetFont').onclick=()=>{previewFont.reset();$('fontStatus').textContent='预览字体：游戏字宽近似';refreshScene();};
+async function useGameFont(){try{$('fontStatus').textContent=await previewFont.builtin();refreshScene();}catch{$('fontStatus').textContent='预览字体：内置字体未能加载，暂用系统字体';}}
+$('resetFont').onclick=useGameFont;useGameFont();
 $('fontFile').onchange=async event=>{
   const file=event.target.files[0];if(!file)return;
   try{$('fontStatus').textContent=await previewFont.load(file);refreshScene();toast('已加载本地预览字体，不会写入资源包。');}
@@ -789,7 +791,7 @@ function renderStageFour(){
 }
 $('dualPreview').onchange=()=>{hideHome();renderStageFour();};$('safeArea').oninput=renderStageFour;
 $('stretchGlyphs').onchange=refreshScene;
-$('pixelFont').onclick=async()=>{try{$('fontStatus').textContent=await previewFont.builtin();refreshScene();}catch(error){toast(error.message);}};
+$('pixelFont').onclick=useGameFont;
 $('packFont').onclick=async()=>{try{$('fontStatus').textContent=await previewFont.fromProject(files,current);refreshScene();}catch(error){toast(error.message);}};
 async function refreshCacheStatus(){const stats=await officialCache.inspect();$('cacheStatus').textContent=stats.available?`本版本原版缓存：${stats.count} 个文件 · ${(stats.bytes/1024/1024).toFixed(2)} MB`:'浏览器未提供持久缓存，将直接下载资源。';}
 $('refreshCache').onclick=refreshCacheStatus;

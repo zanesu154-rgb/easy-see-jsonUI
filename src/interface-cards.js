@@ -1,3 +1,5 @@
+import {restingOffsets} from './animations.js';
+import {gameFontFamily} from './game-font.js';
 import {resolveProject,resolveScene} from './resolver.js';
 import {nodes} from './core.js';
 import {instantiateCollections} from './collections.js';
@@ -19,7 +21,7 @@ export function cardAnalysis(files,screen,simulation,route){
   // Layout and counts must use this branch, including hidden descendants, rather
   // than every sibling under long_form. Keep original paths for diagnostics.
   const ns=route?all.filter(n=>nodeContains(route.node,n)).map(n=>n.id===rootId?{...n,parent:null}:n):all;
-  const scene=layoutScene(ns,rootId,{width:640,height:360,simulation,mode:'preview',texts:languageTexts(files)}),presentation=presentScene(ns,scene);
+  const scene=layoutScene(ns,rootId,{width:640,height:360,simulation,mode:'preview',texts:languageTexts(files),restingOffset:restingOffsets(files,screen.file)}),presentation=presentScene(ns,scene);
   let issues=sceneIssues({parsed:{data:resolved.data},resolved,ns,runtime:scene.runtime,files,file:screen.file,rootName:screen.node.name,layoutIssues:scene.issues});
   if(route)issues=issues.filter(issue=>!issue.path&&!issue.paths?.length||(issue.paths||[issue.path]).some(path=>path.every((part,i)=>route.node.path[i]===part)||route.node.path.every((part,i)=>path[i]===part)));
   const content=route?.kind==='container'?packContent(ns,resolved.origins,screen.node.name):null;
@@ -51,7 +53,7 @@ async function thumbnail(canvas,files,screen,simulation,route,isActive=()=>true)
       try{const image=await imageFor(path);context.imageSmoothingEnabled=false;context.filter=tintFilter(obj.color)||'none';const info=textureInfo(files,path),region=textureRegion(obj),slice=nineSlice(info.metadata,info.dimensions,obj);if(region)context.drawImage(image,...region,r.x,r.y,r.w,r.h);else if(slice)for(const part of sliceRects(slice,info.dimensions,r.w,r.h))context.drawImage(image,part.sx,part.sy,part.sw,part.sh,r.x+part.x,r.y+part.y,part.w,part.h);else context.drawImage(image,r.x,r.y,r.w,r.h);}catch{}
     }else if(['panel','screen','button'].includes(obj.type)){context.strokeStyle=obj.type==='button'?'#8bbda5':'#526575';context.strokeRect(r.x,r.y,r.w,r.h);}
     if(scene.textLayouts.has(id)){
-      const layout=scene.textLayouts.get(id);context.font='8px sans-serif';context.fillStyle=item.color?`rgb(${item.color.map(c=>c*255).join(',')})`:'#e3e8ef';context.textBaseline='top';
+      const layout=scene.textLayouts.get(id);context.font='8px '+gameFontFamily;context.fillStyle=item.color?`rgb(${item.color.map(c=>c*255).join(',')})`:'#e3e8ef';context.textBaseline='top';
       layout.lines.forEach((line,i)=>{let x=r.x;for(const glyph of line.glyphs){context.fillText(glyph.char,x,r.y+i*layout.lineHeight);x+=glyph.width;}});
     }
     context.restore();

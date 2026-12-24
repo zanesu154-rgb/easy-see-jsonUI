@@ -9,7 +9,7 @@ import {showMissingTexture} from './missing-texture.js';
 import {fontMetrics} from './font.js';
 import {languageTexts} from './engine/language.js';
 import {paintGameText} from './text-layout.js';
-import {compileAnimations,animateScene} from './animations.js';
+import {compileAnimations,animateScene,restingOffsets} from './animations.js';
 
 export function comparisonSimulation(simulation,pocket){return {...simulation,touch:pocket,pocketEdition:pocket,pocketScreen:pocket};}
 export function outside(rect,width,height){return rect.w>0&&rect.h>0&&(rect.x<-.01||rect.y<-.01||rect.x+rect.w>width+.01||rect.y+rect.h>height+.01);}
@@ -20,7 +20,7 @@ export class Comparison {
   this.dispose();if(!rootName)return;
   for(const device of [{label:'电脑 1080p · GUI 3×',width:640,height:360,pocket:false},{label:'手机 1280×720 · GUI 最大 4×',width:320,height:180,pocket:true}]){
    const sim=comparisonSimulation(simulation,device.pocket),resolved=resolveScene(files,file,sim,rootName),instances=instantiateCollections(resolved.data,files,file,sim,form,{rootName,previewFactory:true}),ns=nodes(instances.data).filter(n=>n.path[0]===rootName);
-   const scene=layoutScene(ns,JSON.stringify([rootName]),{width:device.width,height:device.height,simulation:sim,form,mode:'preview',measureText:font.measure,texts:languageTexts(files)}),animations=compileAnimations(files,file,ns,scene.runtime,{event});
+   const scene=layoutScene(ns,JSON.stringify([rootName]),{width:device.width,height:device.height,simulation:sim,form,mode:'preview',measureText:font.measure,texts:languageTexts(files),restingOffset:restingOffsets(files,file)}),animations=compileAnimations(files,file,ns,scene.runtime,{event});
    const card=document.createElement('section');card.className='comparison-card';card.dataset.device=device.pocket?'pocket':'desktop';
    const heading=document.createElement('strong');heading.textContent=device.label;card.append(heading);
    const status=document.createElement('small');status.className='comparison-status';card.append(status);
@@ -34,7 +34,7 @@ export class Comparison {
     const el=document.createElement('div');el.className='preview-control';el.dataset.previewControl=n.name;
     const metrics=fontMetrics(o);el.style.cssText=`position:absolute;width:${r.w}px;height:${r.h}px;font-size:${metrics.fontSize}px;line-height:${metrics.lineHeight}px;pointer-events:none`;
     if(['label','button'].includes(o.type)){
-     const label=document.createElement('div');label.className='control-text';paintGameText(label,o,scene.textLayouts.get(n.id),{family:font.family,bitmap:font.bitmap,stretch});el.append(label);
+     const label=document.createElement('div');label.className='control-text';paintGameText(label,o,scene.textLayouts.get(n.id),{family:font.family,bitmap:font.bitmap,stretch:stretch&&!font.natural});el.append(label);
      Object.assign(el.style,{display:'flex',alignItems:o.type==='label'?'flex-start':'center',justifyContent:'center'});if(o.type==='label')label.style.width='100%';
     }
     if(o.type==='image'&&o.texture){
