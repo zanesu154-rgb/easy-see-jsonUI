@@ -1,6 +1,7 @@
 import {resolveSize,usesUnit} from './engine/size.js';
 import {localize} from './engine/language.js';
 import {runtimeObject} from './bindings.js';
+import {toggleStates} from './toggles.js';
 import {layoutText,glyphAdvance} from './text-layout.js';
 
 const anchors = {top_left:[0,0],top_middle:[.5,0],top_right:[1,0],left_middle:[0,.5],center:[.5,.5],right_middle:[1,.5],bottom_left:[0,1],bottom_middle:[.5,1],bottom_right:[1,1]};
@@ -10,13 +11,14 @@ export const contentDimension = value => usesUnit(value,'%c','%cm');
 export function textExtent(obj,maxWidth=Infinity,measure=glyphAdvance){const {w,h}=layoutText(obj,maxWidth,measure);return {w,h};}
 
 // Measure children before content-sized parents; layout percentages afterward.
-export function layoutScene(ns, rootId, {width,height,form,simulation = {},mode = 'edit',measureText,texts} = {}) {
+export function layoutScene(ns, rootId, {width,height,form,simulation = {},mode = 'edit',measureText,texts,toggleChoices} = {}) {
   const root = ns.find(n=>n.id===rootId);
   const relevant = root ? ns.filter(n=>n.path[0]===root.path[0]) : [];
   const runtime = new Map(), children = new Map(), sizes = new Map(), rects = new Map();
+  const toggles = toggleStates(relevant,toggleChoices);
   for (const n of relevant) {
     if (n.parent && (!runtime.has(n.parent.id) || runtime.get(n.parent.id)._layoutHidden || runtime.get(n.parent.id)._missingDataPlaceholder)) continue;
-    const o = runtimeObject(n.obj,form,simulation,n.parent?runtime.get(n.parent.id)._context:{});
+    const o = runtimeObject(n.obj,form,simulation,n.parent?runtime.get(n.parent.id)._context:{},name=>toggles.source(n,name));
     if(texts&&o.localize!==false&&typeof o.text==='string')o.text=localize(texts,o.text);
     o._missingDataPlaceholder=mode==='edit'&&o._collectionMissing;
     o._layoutHidden = o.ignored === true || o.visible === false && !(mode==='edit' && o._collectionMissing);
@@ -51,7 +53,7 @@ export function layoutScene(ns, rootId, {width,height,form,simulation = {},mode 
   function measure(n,pw,ph,previous,fill) {
     const o=runtime.get(n.id);
     if(!o||o._layoutHidden)return {w:0,h:0};
-    const defaults=o.type==='label'?['default','default']:['panel','screen','collection_panel','input_panel','scroll_view','image','button','grid','custom','factory','scroll_track','scrollbar_box'].includes(o.type)||!n.parent?['100%','100%']:[100,30];
+    const defaults=o.type==='label'?['default','default']:['panel','screen','collection_panel','input_panel','scroll_view','image','button','toggle','grid','custom','factory','scroll_track','scrollbar_box'].includes(o.type)||!n.parent?['100%','100%']:[100,30];
     const dims=(Array.isArray(o.size)?o.size:defaults).map(v=>v==='default'&&o.type==='stack_panel'?'100%c':v);
     const content=dims.map(contentDimension),prior=previous.get(n.id)||{w:0,h:0};
     // Sizes that depend on siblings, children or the other axis start from the last pass and settle over a few passes.
@@ -119,5 +121,5 @@ export function layoutScene(ns, rootId, {width,height,form,simulation = {},mode 
   }
   if(root)place(root,{x:0,y:0,w:width,h:height});
   const textLayouts=new Map();for(const n of relevant){const o=runtime.get(n.id),r=rects.get(n.id);if(r&&['label','button'].includes(o.type))textLayouts.set(n.id,layoutText(o,r.w,measureText||glyphAdvance));}
-  return {runtime,rects,textLayouts,total:relevant.length,pruned:relevant.length-rects.size,issues};
+  return {runtime,rects,textLayouts,total:relevant.length,pruned:relevant.length-rects.size,issues,toggles};
 }

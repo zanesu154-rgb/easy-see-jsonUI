@@ -1,4 +1,5 @@
 import {buttonControlVisible} from './button-states.js';
+import {toggleControlVisible} from './toggles.js';
 
 export function intersectRect(a,b){
   if(!a)return b;if(!b)return a;
@@ -14,6 +15,7 @@ export function presentScene(ns,scene,states=new Map()){
     const parent=n.parent&&output.get(n.parent.id),parentObj=n.parent&&scene.runtime.get(n.parent.id);
     let visible=(parent?.visible??true)&&!obj._animationHidden;
     if(parentObj?.type==='button')visible=visible&&buttonControlVisible(parentObj,n.name,states.get(n.parent.id)||'default');
+    if(parentObj?.type==='toggle')visible=visible&&toggleControlVisible(parentObj,n.name,states.get(n.parent.id)||'default',scene.toggles?.checked.get(n.parent.id));
     const ownLayer=Number(obj.layer),ownAlpha=typeof obj.alpha==='number'&&Number.isFinite(obj.alpha)?Math.max(0,Math.min(1,obj.alpha)):1;
     const clip=intersectRect(parent?.clip,parentObj?.clips_children===true?scene.rects.get(n.parent.id):null);
     output.set(n.id,{
