@@ -1,6 +1,29 @@
 const $=id=>document.getElementById(id);
 const element=(tag,text,className)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(className)node.className=className;return node;};
 const action=(text,handler,id)=>{const button=element('button',text);if(id)button.id=id;button.onclick=handler;return button;};
+// Fixed line icons, drawn for this editor.
+const ICONS={
+ mark:'<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M3 9h18M9 9v12"/>',
+ sidebar:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>',
+ undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+ redo:'<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>',
+ more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+ screen:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+};
+const icon=name=>{const holder=element('span',undefined,'icon');holder.setAttribute('aria-hidden','true');holder.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">'+ICONS[name]+'</svg>';return holder;};
+const iconButton=(button,name,label)=>{button.replaceChildren(icon(name));button.classList.add('icon-button');button.setAttribute('aria-label',label);button.title=label;return button;};
+// Personal view settings. They stay in this browser and never enter a project or an export.
+const preference={
+ read(key){try{return localStorage.getItem('easysee-'+key);}catch{return null;}},
+ write(key,value){try{localStorage.setItem('easysee-'+key,value);}catch{/* Private windows may refuse storage. */}},
+};
+export function resolveTheme(choice,systemDark){return choice==='light'||choice==='dark'?choice:systemDark?'dark':'light';}
+// Text fields keep the browser's own undo.
+export function historyShortcut(event,{dialogOpen=false}={}){
+ if(dialogOpen||event.defaultPrevented||event.altKey||!(event.ctrlKey||event.metaKey)||event.target?.closest?.('input,textarea,select,[contenteditable="true"]'))return null;
+ const key=event.key.toLowerCase();
+ return key==='z'?(event.shiftKey?'redo':'undo'):key==='y'&&!event.shiftKey?'redo':null;
+}
 export function canvasTabShortcut(event,{dialogOpen=false}={}){
  if(event.key!=='Tab'||event.shiftKey||event.ctrlKey||event.metaKey||event.altKey||event.defaultPrevented)return false;
  const target=event.target;
@@ -13,11 +36,13 @@ export class EditorShell{
  buildHeader(){
   const header=document.querySelector('header'),brand=header.querySelector('.brand'),project=$('project'),importButton=$('import'),exportButton=$('export');
   const old=Object.fromEntries([...header.querySelectorAll('button,label.file-button')].map(node=>[node.id||'vanillaZip',node]));
-  brand.querySelector('span').textContent='JSON UI';const info=element('div',undefined,'project-heading');info.append(brand,project);
+  brand.replaceChildren(icon('mark'),element('strong','Easy See'));
+  this.sidebarButton=iconButton(action('',()=>this.toggleSidebar(),'toggleSidebar'),'sidebar','收起或展开左栏');
+  const info=element('div',undefined,'project-heading');info.append(this.sidebarButton,brand,project);
   this.modeButtons=element('div',undefined,'workspace-switch');this.modeButtons.setAttribute('role','group');this.modeButtons.setAttribute('aria-label','看或改');
   this.viewButton=action('看',()=>this.setMode('view'),'viewMode');this.editButton=action('改',()=>this.setMode('edit'),'editMode');this.viewButton.title=this.editButton.title='在画面上按 Tab 切换；输入框和菜单内保留焦点导航';this.modeButtons.append(this.viewButton,this.editButton);
   const actions=element('div',undefined,'project-actions');importButton.textContent='导入';exportButton.textContent='导出';this.playerButton=action('玩家状态',()=>this.togglePlayer(),'togglePlayer');this.playerButton.hidden=true;this.playerButton.setAttribute('aria-controls','playerPanel');
-  this.menu=element('details');this.menu.id='projectMenu';const summary=element('summary','…');summary.setAttribute('aria-label','更多工具');const menuBody=element('div',undefined,'project-menu-body');this.menu.append(summary,menuBody);
+  this.menu=element('details');this.menu.id='projectMenu';const summary=iconButton(element('summary'),'more','更多工具');const menuBody=element('div',undefined,'project-menu-body');this.menu.append(summary,menuBody);
   const group=(label,nodes)=>{menuBody.append(element('small',label));for(const node of nodes)if(node)menuBody.append(node);};
   group('工程',[old.dependency,old.demo,old.exportWorkspace,old.importSettings,old.exportSettings]);
   const hudExamples=action('HUD 缩略图示例：开启',()=>{
@@ -28,17 +53,29 @@ export class EditorShell{
   },'toggleHudExamples');
   hudExamples.setAttribute('aria-pressed','true');
   group('预览与高级',[hudExamples,action('原版资源、字体与缓存…',()=>this.resourceDialog.showModal(),'openResources'),action('高级 › 手写模拟数据',()=>this.openInspector('data',{manual:true}),'openManualSimulation')]);
-  group('编辑',[old.undo,old.redo]);
-  actions.append(this.playerButton,importButton,exportButton,this.menu);header.replaceChildren(info,this.modeButtons,actions);
+  const appearance=element('label','外观','menu-field'),theme=element('select');theme.id='themeSelect';
+  for(const [value,label]of [['system','跟随系统'],['light','浅色'],['dark','深色']]){const option=element('option',label);option.value=value;theme.append(option);}
+  appearance.append(theme);group('编辑器',[appearance]);this.wireTheme(theme);
+  iconButton(old.undo,'undo','撤销（Ctrl+Z）');iconButton(old.redo,'redo','重做（Ctrl+Shift+Z）');exportButton.classList.add('primary');
+  actions.append(old.undo,old.redo,this.playerButton,importButton,exportButton,this.menu);header.replaceChildren(info,this.modeButtons,actions);
   const resourceDialog=element('dialog');resourceDialog.id='resourceDialog';resourceDialog.setAttribute('aria-labelledby','resourceTitle');const title=element('h2','原版资源、字体与缓存');title.id='resourceTitle';resourceDialog.append(title,$('vanillaStatus'));
   const resources=element('div',undefined,'resource-actions');for(const id of ['vanilla','vanillaZip','vanillaFolder'])resources.append(old[id]);resourceDialog.append(resources);const packOrder=element('section');packOrder.id='packOrder';packOrder.hidden=true;resourceDialog.append(packOrder);
   const fonts=element('div');fonts.id='fontTools';for(const id of ['importFont','resetFont','fontStatus'])fonts.append($(id));resourceDialog.append(fonts);
   const cache=[...document.querySelectorAll('.bottom>details')].find(node=>node.querySelector('summary')?.textContent==='字体与原版缓存');if(cache){cache.open=true;resourceDialog.append(cache);}
-  resourceDialog.append(element('small','文件在本机处理 · 第五阶段看 / 改视图'),action('关闭',()=>resourceDialog.close(),'closeResources'));document.body.append(resourceDialog);this.resourceDialog=resourceDialog;resourceDialog.addEventListener('close',()=>this.menu.querySelector('summary').focus());
+  resourceDialog.append(element('small','文件只在本机处理，不会上传。'),action('关闭',()=>resourceDialog.close(),'closeResources'));document.body.append(resourceDialog);this.resourceDialog=resourceDialog;resourceDialog.addEventListener('close',()=>this.menu.querySelector('summary').focus());
   document.querySelector('.sub').hidden=true;
  }
+ wireTheme(select){
+  const system=matchMedia('(prefers-color-scheme: dark)'),apply=()=>{document.documentElement.dataset.theme=resolveTheme(select.value,system.matches);};
+  const saved=preference.read('theme');select.value=['light','dark'].includes(saved)?saved:'system';
+  select.onchange=()=>{preference.write('theme',select.value);apply();};system.addEventListener('change',apply);apply();
+ }
+ toggleSidebar(open=document.body.dataset.sidebar==='closed'){
+  document.body.dataset.sidebar=open?'open':'closed';this.sidebarButton.setAttribute('aria-expanded',String(open));preference.write('sidebar',open?'open':'closed');
+ }
  buildPanels(){
-  const browser=document.querySelector('.browser');this.editNavigation=element('div');this.editNavigation.id='editNavigation';this.editNavigation.append(browser.querySelector('.browser-tools'),$('searchResults'),$('tree'));
+  this.toggleSidebar(preference.read('sidebar')!=='closed');
+  const browser=document.querySelector('.browser');this.editNavigation=element('div');this.editNavigation.id='editNavigation';browser.querySelector('.browser-tools .heading').textContent='控件';$('homeButton').textContent='总览';this.editNavigation.append(browser.querySelector('.browser-tools'),$('searchResults'),$('tree'));
   this.viewNavigation=element('div');this.viewNavigation.id='viewNavigation';const top=element('div',undefined,'view-navigation-top');top.append(element('strong','界面'));this.overview=action('总览',()=>$('homeButton').click(),'viewOverview');top.append(this.overview);this.viewNavigation.append(top);
   this.viewScreens=element('div');this.viewScreens.id='viewScreens';this.viewScreens.setAttribute('aria-label','界面缩略图导航');this.viewNavigation.append(this.viewScreens);
   this.viewExamples=element('details');this.viewExamples.id='viewExamples';this.viewExamples.append(element('summary','预览数据'),$('stateSamples'));
@@ -50,7 +87,7 @@ export class EditorShell{
   const sim=$('simulationDetails');sim.querySelector('summary').textContent='预览数据与预设';this.manual=element('details');this.manual.id='manualSimulation';this.manual.append(element('summary','高级 › 手写模拟数据'));
   for(const id of ['simulation','simulate','importSimulation'])this.manual.append($(id));const help=[...sim.querySelectorAll(':scope>small')].find(node=>node.textContent.includes('formButtons'));if(help)this.manual.append(help);sim.append(this.manual);sim.open=true;
   this.rightPanes.get('data').append(sim);this.rightPanes.get('matrix').append($('matrixDetails'));inspector.replaceChildren(this.playerPanel,this.editInspector);
-  this.toolbar=document.querySelector('.toolbar');const tools=this.toolbar.querySelector('div');$('mode').value='preview';$('mode').hidden=true;$('mode').setAttribute('aria-hidden','true');tools.className='editor-toolbar-tools';const display=element('details');display.id='displayMenu';display.append(element('summary','画面'));const displayBody=element('div',undefined,'display-menu-body');for(const id of ['resolution','guiScale','zoom'])displayBody.append($(id));display.append(displayBody);const page=element('select');page.id='containerPage';page.hidden=true;page.setAttribute('aria-label','容器示例页');this.toolbar.append(page,display);
+  this.toolbar=document.querySelector('.toolbar');const tools=this.toolbar.querySelector('div');$('mode').value='preview';$('mode').hidden=true;$('mode').setAttribute('aria-hidden','true');tools.className='editor-toolbar-tools';const display=element('details');display.id='displayMenu';const displaySummary=iconButton(element('summary'),'screen','画面尺寸与 GUI 缩放');display.append(displaySummary);const displayBody=element('div',undefined,'display-menu-body');for(const [id,label]of [['resolution','屏幕尺寸'],['guiScale','GUI 缩放']]){const field=element('label',label,'menu-field');field.append($(id));displayBody.append(field);}display.append(displayBody);const page=element('select');page.id='containerPage';page.hidden=true;page.setAttribute('aria-label','容器示例页');this.toolbar.append(page,$('zoom'),display);
   const bottom=document.querySelector('.bottom');bottom.id='bottomTools';this.bottomButtons=new Map();this.bottomPanes=new Map();const bottomTabs=element('div',undefined,'bottom-tabs');bottomTabs.setAttribute('role','tablist');bottomTabs.setAttribute('aria-label','检查和时间轴');
   for(const [id,label]of [['issues','问题检查'],['budget','控件预算'],['playback','动画 / 双屏']]){const button=action(label,()=>this.openBottom(id));button.setAttribute('role','tab');button.setAttribute('aria-controls','bottom-'+id);this.bottomButtons.set(id,button);bottomTabs.append(button);const pane=element('div');pane.id='bottom-'+id;pane.setAttribute('role','tabpanel');this.bottomPanes.set(id,pane);}
   bottomTabs.append(action('收起',()=>this.openBottom(null),'closeBottom'));
@@ -64,7 +101,12 @@ export class EditorShell{
  wire(){
   const arrowTabs=(buttons,activate)=>buttons.forEach((button,index)=>button.addEventListener('keydown',event=>{const keys={ArrowRight:(index+1)%buttons.length,ArrowLeft:(index+buttons.length-1)%buttons.length,Home:0,End:buttons.length-1};if(Object.hasOwn(keys,event.key)){event.preventDefault();activate(keys[event.key]);buttons[keys[event.key]].focus();}}));
   arrowTabs([...this.rightButtons.values()],index=>this.openInspector([...this.rightButtons.keys()][index]));arrowTabs([...this.bottomButtons.values()],index=>this.openBottom([...this.bottomButtons.keys()][index]));
-  document.addEventListener('keydown',event=>{if(canvasTabShortcut(event,{dialogOpen:Boolean(document.querySelector('dialog[open]'))})){event.preventDefault();this.setMode(this.mode==='view'?'edit':'view');}else if(event.key==='Escape'&&this.menu.open){this.menu.open=false;this.menu.querySelector('summary').focus();}});
+  document.addEventListener('keydown',event=>{if(canvasTabShortcut(event,{dialogOpen:Boolean(document.querySelector('dialog[open]'))})){event.preventDefault();this.setMode(this.mode==='view'?'edit':'view');}else if(event.key==='Escape'&&$('displayMenu').open){$('displayMenu').open=false;$('displayMenu').querySelector('summary').focus();}else if(event.key==='Escape'&&this.menu.open){this.menu.open=false;this.menu.querySelector('summary').focus();}});
+  document.addEventListener('keydown',event=>{const step=historyShortcut(event,{dialogOpen:Boolean(document.querySelector('dialog[open]'))});if(step){event.preventDefault();$(step).click();}});
+  // The page already accepts dropped files; show that while one is held over the window.
+  let depth=0;const files=event=>[...(event.dataTransfer?.types||[])].includes('Files'),drop=()=>{depth=0;delete document.body.dataset.dropping;};
+  document.addEventListener('dragenter',event=>{if(files(event)){depth++;document.body.dataset.dropping='true';}});
+  document.addEventListener('dragleave',event=>{if(files(event)&&--depth<=0)drop();});document.addEventListener('drop',drop,true);
   document.addEventListener('pointerdown',event=>{for(const menu of [this.menu,$('displayMenu')])if(menu.open&&!menu.contains(event.target))menu.open=false;});
   this.menu.addEventListener('click',event=>{if(event.target.closest('button'))this.menu.open=false;});
   $('viewport').setAttribute('role','region');$('viewport').tabIndex=0;$('viewport').setAttribute('aria-label','游戏画面，Tab 切换看与改');
@@ -89,7 +131,7 @@ export class EditorShell{
   const list=element('dl');for(const [key,value]of facts)list.append(element('dt',key),element('dd',value));this.playerSummary.append(list);
  }
  refresh({issues=[],budget,previewLabel}={}){
-  const custom=issues.filter(issue=>!['vanilla-runtime','container-runtime'].includes(issue.category));this.issueButton.textContent='问题 '+custom.length;this.issueButton.title='本包 '+custom.length+' 类；折叠的原版提示 '+(issues.length-custom.length)+' 类';
+  const custom=issues.filter(issue=>!['vanilla-runtime','container-runtime'].includes(issue.category));this.issueButton.textContent='问题 '+custom.length;this.issueButton.className=custom.some(issue=>issue.severity==='error')?'danger':custom.length?'warning':'';this.issueButton.title='本包 '+custom.length+' 类；折叠的原版提示 '+(issues.length-custom.length)+' 类';
   if(budget){this.budgetButton.textContent='本包 '+budget.custom+' · 原版 '+budget.vanilla;this.budgetButton.className=budget.severity;this.budgetButton.title='已创建 '+budget.total+' 个控件（含隐藏）；点击查看口径和分支';}
   if(previewLabel){this.previewLabel.textContent=previewLabel;this.previewLabel.title=previewLabel;}
   this.viewExamples.hidden=this.mode==='edit'||$('stateSamples').hidden;
