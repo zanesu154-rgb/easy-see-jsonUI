@@ -691,7 +691,14 @@ function paintText(el,value){for(const run of textRuns(value)){const span=docume
 $('simulate').onclick=()=>{try{const value=JSON.parse($('simulation').value);if(!value||typeof value!=='object'||Array.isArray(value))throw Error('需要 JSON 对象');validateSimulation(value);if(scriptRuntime.running)scriptRuntime.stop();if(!applyingSample)stateSamples.manual();simulation=value;rememberSimulation();if(activeForm)showForm(activeForm,true);else render();toast('已应用模拟数据')}catch(e){toast('模拟数据无效：'+e.message)}};
 $('preset').onchange=e=>{if(e.target.value==='quest'){const route=model().routes.find(item=>item.kind!=='container'&&item.sample?.startsWith('MSQB:'));if(route){openRoute(route);if(stateSamples.groups.length){stateSamples.first();return;}}}const presets={martial:{formTitle:'武道天书',formBody:''},star:{formTitle:'北斗星空图',formBody:''},quest:{formTitle:'MSQB:小页|任务',formBody:'',bindings:{'#form_button_text':'QRA0任务说明','#form_button_texture':'textures/ui/questbook/icon_unknown'}},hud:{title:'MSHUD:境界：炼体\n气血：100 / 100',subtitle:'',actionbar:''}};$('simulation').value=JSON.stringify(presets[e.target.value]||{},null,2);const project=screens(files);const target=e.target.value==='hud'?[...project.entries,...(project.custom||[])].find(s=>s.node.name==='ms_status_panel'):project.entries.find(s=>s.namespace==='server_form'&&s.node.name==='long_form');if(target){activeForm=null;current=target.file;selection=target.node.id;expanded.add(target.id)}$('simulate').click()};
 
-function canvasScale(w,h){return ['fit','focus'].includes($('zoom').value)?fitScale(w,h,$('viewport').clientWidth,$('viewport').clientHeight):Number($('zoom').value)}
+// A fitted picture never needs scrollbars. If they could appear, they would shrink the space, the picture would shrink,
+// they would vanish, and it would grow back, on every frame. clientWidth rounds up too, so measure the exact box.
+function canvasScale(w,h){
+ const zoom=$('zoom').value,viewport=$('viewport');viewport.style.overflow=zoom==='fit'?'clip':'';
+ if(zoom!=='fit'&&zoom!=='focus')return Number(zoom);
+ const box=zoom==='fit'?viewport.getBoundingClientRect():null;
+ return fitScale(w,h,box?Math.floor(box.width):viewport.clientWidth,box?Math.floor(box.height):viewport.clientHeight);
+}
 function refreshScene(){if(activeForm)showForm(activeForm,true);else render()}
 new ResizeObserver(()=>{const canvas=$('canvas'),w=parseFloat(canvas.style.width),h=parseFloat(canvas.style.height);if(!w||!h||$('zoom').value!=='fit')return;const scale=canvasScale(w,h);canvas.style.transform='scale('+scale+')';canvas.dataset.scale=scale;$('stage').style.width=w*scale+'px';$('stage').style.height=h*scale+'px'}).observe($('viewport'));
 
