@@ -1,3 +1,4 @@
+import {runtimeObject} from '../src/bindings.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {nodes} from '../src/core.js';
@@ -75,4 +76,10 @@ test('a control placed by an offset animation rests where the movement ends, and
  const at=scene=>{const r=scene.rects.get(id);return [r.x,r.y];};assert.deepEqual(at(run.scene),[10,20]);
  const compiled=compileAnimations(run.files,run.file,run.ns,run.scene.runtime);assert.equal(compiled.tracks.length,1);
  assert.deepEqual(at(animateScene(run.ns,run.scene,compiled,0)),[100,0]);assert.deepEqual(at(animateScene(run.ns,run.scene,compiled,1)),[10,20]);
+});
+
+test('safe area margins stay closed on every screen, before any container title is simulated',()=>{
+ const margin={type:'panel',bindings:[{binding_name:'#safezone_outer_left',binding_name_override:'#visible'}]};
+ assert.equal(runtimeObject(margin,null,{}).visible,false);
+ assert.equal(runtimeObject(margin,null,{bindings:{'#safezone_outer_left':true}}).visible,true);
 });

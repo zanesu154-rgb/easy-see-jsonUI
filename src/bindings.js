@@ -13,13 +13,16 @@ const containerDefaults = Object.fromEntries([
   '#bundle_selected_item_visible','#show_bundle_tooltip_hover','#show_bundle_tooltip_pocket',
   '#show_bundle_item_slot','#item_durability_visible',
   '#selected_item_durability_visible','#item_storage_visible','#selected_item_storage_visible',
-  '#progress_bar_visible','#touch_progress_bar_visible','#toggle_state',
-  '#safezone_outer_left','#safezone_inner_left','#safezone_outer_right','#safezone_inner_right',
-  '#safezone_outer_top','#safezone_inner_top','#safezone_outer_bottom','#safezone_inner_bottom'
+  '#progress_bar_visible','#touch_progress_bar_visible','#toggle_state'
 ].map(name=>[name,false]).concat([['#container_item_background',0]]));
 
-// The game opens these HUD confirmation dialogs itself, only while the player edits the touch layout.
-const engineDefaults = {'#reset_modal_visible':false,'#close_without_saving_modal_visible':false};
+const engineDefaults = Object.fromEntries([
+  // The game opens these HUD confirmation dialogs itself, only while the player edits the touch layout.
+  '#reset_modal_visible','#close_without_saving_modal_visible',
+  // Margins around any screen; a desktop window has none.
+  '#safezone_outer_left','#safezone_inner_left','#safezone_outer_right','#safezone_inner_right',
+  '#safezone_outer_top','#safezone_inner_top','#safezone_outer_bottom','#safezone_inner_bottom'
+].map(name=>[name,false]));
 
 const properties = new Set(['visible', 'text', 'texture', 'alpha', 'color', 'size', 'offset', 'enabled', 'clip_ratio', 'grayscale']);
 // State a property bag can start with; text and textures refer to their bag entry by name instead.

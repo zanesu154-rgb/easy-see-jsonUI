@@ -12,7 +12,7 @@ import {textureInfo,textureRegion} from './texture-style.js';
 import {nineSlice,sliceRects} from './engine/nine-slice.js';
 import {languageTexts} from './engine/language.js';
 import {packContent} from './container-samples.js';
-import {nodeContains,screenLabel} from './navigation.js';
+import {nodeContains,screenLabel,UNUSED,UNUSED_NOTE} from './navigation.js';
 
 export function cardAnalysis(files,screen,simulation,route){
   simulation=route?.kind==='container'?{...simulation,containerTitle:route.sample}:simulation;
@@ -66,10 +66,17 @@ async function thumbnail(canvas,files,screen,simulation,route,isActive=()=>true)
 const generations=new WeakMap(),observers=new WeakMap();
 export function interfaceCards(container,model,files,{simulation,presetFor,openScreen,openRoute,compact=false,lazy=false,cardData,loadTextures}){
   observers.get(container)?.disconnect();const generation={};generations.set(container,generation);const active=()=>container.isConnected&&!container.hidden&&generations.get(container)===generation;
+  let running=false;const queue=[];
   container.replaceChildren();const jobs=[];
   for(const [category,screens]of model.groups){
-    const heading=document.createElement('h3');heading.textContent=category;container.append(heading);
-    const wall=document.createElement('div');wall.className='screen-cards';container.append(wall);
+    const wall=document.createElement('div');wall.className='screen-cards';
+    const later=[],unused=category===UNUSED;
+    if(unused){
+      // Kept within reach but folded, and drawn only when opened.
+      const group=document.createElement('details'),summary=document.createElement('summary'),note=document.createElement('p');
+      group.className='unused-screens';summary.textContent=category+'（'+screens.length+'）';note.textContent=UNUSED_NOTE;group.append(summary,note,wall);container.append(group);
+      if(!lazy)group.addEventListener('toggle',()=>{queue.push(...later.splice(0));drain();});
+    }else{const heading=document.createElement('h3');heading.textContent=category;container.append(heading,wall);}
     for(const screen of screens){
       // Mounted definitions are reachable from their branch card.
       if(model.routes.some(route=>route.definition?.id===screen.id))continue;
@@ -96,13 +103,12 @@ export function interfaceCards(container,model,files,{simulation,presetFor,openS
         const job={card,run:async()=>{try{const result=await thumbnail(canvas,files,screen,sample??=makeSample(),entry.route,active);if(result){card.dataset.count=result.total;stats.textContent=`定义 ${result.total} · 问题 ${result.issues} 类`+(result.visible?'':' · 模拟数据未触发显示');
           // Draw this card once more when the textures it lacked have been read.
           if(result.pending.length&&loadTextures)loadTextures(result.pending).then(count=>{if(count&&active()){queue.push(job);drain();}});}}catch{stats.textContent='布局暂不可预览，点击查看定义与诊断';}}};
-        jobs.push(job);
+        (unused&&!lazy?later:jobs).push(job);
       }
     }
   }
   // Side navigation only paints cards near the scroll viewport. Editing and
   // fast script ticks must not parse every dormant screen to draw the sidebar.
-  let running=false;const queue=[];
   const drain=async()=>{if(running)return;running=true;try{while(queue.length&&active()){await queue.shift().run();await new Promise(resolve=>requestAnimationFrame(resolve));}}finally{running=false;}};
   if(lazy&&globalThis.IntersectionObserver){
     const byCard=new Map(jobs.map(job=>[job.card,job])),observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){const job=byCard.get(entry.target);if(job){byCard.delete(entry.target);observer.unobserve(entry.target);queue.push(job);}}drain();},{root:container.closest('aside'),rootMargin:'160px'});

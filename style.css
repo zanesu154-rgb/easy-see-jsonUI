@@ -141,6 +141,7 @@ body[data-mode=preview] .control.selected::after,body[data-workspace=view] .cont
 .view-navigation-top{position:sticky;top:0;z-index:4;display:flex;align-items:center;justify-content:space-between;padding:6px 0 6px 6px;background:var(--bg)}
 #viewOverview,#homeButton{min-height:28px;padding:2px 10px;background:transparent;border-color:transparent;color:var(--ink-2)}#viewOverview:hover,#homeButton:hover{background:var(--hover)}
 #viewScreens h3{margin:12px 6px 4px;font-size:12px;font-weight:500;color:var(--ink-3)}
+.unused-screens{margin-top:14px;padding-top:6px;border-top:1px solid var(--line)}.unused-screens>summary{padding:4px 6px;font-size:12px;color:var(--ink-3);cursor:pointer}.unused-screens>p{margin:2px 6px 8px;font-size:12px;color:var(--ink-3)}
 #viewScreens .screen-cards{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
 .side-screen{display:grid;align-content:start;gap:6px;width:100%;min-width:0;padding:6px;text-align:left;background:transparent;border-color:transparent;border-radius:10px}
 .side-screen:hover:not(:disabled){border-color:transparent}.side-screen canvas,.screen-card canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;border-radius:6px;background:#252c38;image-rendering:pixelated}
