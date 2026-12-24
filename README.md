@@ -55,6 +55,27 @@
 
 每个控件都记录实际写入的文件和路径，因此 `modifications` 插入的控件也可以选中、拖动和修改。规则依据原版文件的写法和社区文档整理，尚未逐条与游戏对照。
 
+### 单独使用识别核心
+
+`src/engine/index.js` 不依赖编辑器和浏览器，可以在 Node.js 或其他项目里直接调用。输入是「路径 → 字节」的 `Map`：
+
+```js
+import {recognize,listPages,readPage} from './src/engine/index.js';
+
+const {pages,issues}=recognize(files,{vanilla});   // 读出全部容器页面
+const page=readPage(files,{file:'RP/ui/my_hud.json',root:'my_panel'},{vanilla});   // 只读一个界面
+```
+
+`vanilla` 是原版资源包的文件，本项目不附带；缺少时会在 `issues` 里说明，继承自原版的控件无法展开。页面多时，可以先用 `listPages` 列出，再逐页读取。每一页包含：
+
+- `controls`：显示出来的控件，带类型、位置、文字、贴图和来源文件。
+- `elements`：绑定到容器格子的内容。带取放按键的是格子（`slot`）；只把物品当图片显示的是 `gauge`，例如能量条、液体槽、进度箭头；其余是按钮和文字。默认关闭的页签里的内容也会列出，标为 `visible: false`。
+- `role`：用途，例如材料、产物、燃料、升级、玩家背包；`reason` 写明依据。用途只能从控件名和贴图名读出，名字没有说明时为 `unknown`，不猜测。
+- `unsupported`：由游戏绘制或在运行时生成、这里只有位置的部分。
+- `issues`：包自身的问题，例如缺失的贴图。读不出的页面 `status` 为 `unreadable`，并附原因。
+
+目前只列出按标题切换 `$screen_content` 的容器页面；其他界面可以用 `readPage` 指定文件和根控件读取。只识别页面，不识别配方。
+
 ## 自动补齐官方预览资源
 
 官方资源路径索引随项目发布（`src/official-index.js`），运行时无需请求 GitHub API。导入工程后按固定 Mojang/bedrock-samples 提交获取需要的 UI 和贴图，包括 `textures/items`、`textures/blocks`；先请求 raw.githubusercontent.com，失败后尝试 jsDelivr，并缓存下载结果。界面定义一次读完，因为布局需要它们；贴图只在画面、缩略图或双屏对照用到时逐张读取，到达后直接补画，不重新布局。尚未读到的贴图显示为浅色虚线框，紫黑格只表示确实缺失或读取失败。一个地址 2.5 秒没有响应时会同时尝试另一个，之后优先使用能连上的地址。读取失败会自动重试，恢复联网时也会重试。“一键补齐原版资源”会额外下载原版定义引用的全部贴图，适合离线前准备；仍保留手动 ZIP 和文件夹入口。只请求官方目录中存在的路径，不上传工程内容，不向资源源请求私有自定义文件名。参考提交不保证与任意游戏版本完全一致。
