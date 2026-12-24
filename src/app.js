@@ -116,7 +116,7 @@ async function loadPlayerSave(id){
 }
 async function newPlayerState(){const entry=playerEntry();if(!entry)throw Error('请先导入行为包');if(scriptRuntime.busy)throw Error('请等待当前脚本操作完成');record();const running=scriptRuntime.running;playerSaves.active.delete(entry);playerSaves.setWorking(entry,normalizePlayerState(),{sourceHash:scriptRuntime.sourceHash,observations:[]});invalidatePlayerPreviews();if(running)await scriptRuntime.boot({seed:normalizePlayerState(),action:null});else{playerStatePanel.update();renderStudio();}}
 function playerSaveLabel(){const entry=playerEntry(),work=playerSaves.current(entry),save=playerSaves.entries.find(save=>save.id===playerSaves.active.get(entry));if(!work)return scriptRuntime.running?'临时模拟玩家':null;const dirty=save&&playerStateSignature(save.state)!==playerStateSignature(work.state);return (save?save.name+(dirty?' · 已修改':''):'临时玩家状态')+(!scriptRuntime.running?' · 未启动':'');}
-function playerCardData(screen,route,base){const work=playerSaves.current(playerEntry());return work?playerCardSimulation(files,screen,route,work.state,playerPreviews.cache,base,{hudExamples:showHudExamples}):null;}
+function playerCardData(screen,route,base){const work=playerSaves.current(playerEntry());return work?playerCardSimulation(files,screen,route,work.state,playerPreviews.cache,base(),{hudExamples:showHudExamples}):null;}
 
 function workspaceModeChanged(next){
  mode=next==='edit'?'edit':'preview';$('mode').value=mode;$('buttonState').disabled=mode!=='edit';document.body.dataset.mode=mode;
@@ -733,7 +733,7 @@ const officialStore=new Map();
 officialState.active=true;
 const officialTextures=new OfficialTextures({
   // Drawn controls repaint themselves, so a texture never forces a new layout or replaces the inputs being edited.
-  onLoad:loaded=>{const own=projectResourcePaths(files);for(const [path,bytes]of loaded){officialStore.set(path,bytes);if(!files.has(path)&&!own.has(resourcePath(path)))files.set(path,bytes);}},
+  onLoad:loaded=>{const own=cached(files,'own-resource-paths',()=>projectResourcePaths(files));for(const [path,bytes]of loaded){officialStore.set(path,bytes);if(!files.has(path)&&!own.has(resourcePath(path)))files.set(path,bytes);}},
   onIdle:({loaded,failed})=>{
     if(loaded){forget(files,key=>/^(sample-|state-samples|save-card)/.test(key));refreshCacheStatus();}
     if(failed){if(!editingText())refreshScene();if(!officialBusy){$('vanillaStatus').textContent=officialState.failed.size+' 张原版贴图没有读取成功，联网后会自动重试';retryOfficial();}}

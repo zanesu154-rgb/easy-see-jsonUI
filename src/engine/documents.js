@@ -2,7 +2,7 @@ import {cached} from '../cache.js';
 import {parse} from '../core.js';
 import {isVanilla} from '../resources.js';
 import {sameDefinition} from '../baseline.js';
-import {applyVariables} from './variables.js';
+import {applyVariables,flatScope} from './variables.js';
 import {platformVariables} from './platform.js';
 import {packRank,packRoot} from './packs.js';
 
@@ -59,4 +59,4 @@ export function definitionLayers(files,key,originFile){
 export function globalVariables(files){return cached(files,'engine:globals',()=>[...files]
  .filter(([path])=>/(^|\/)ui\/_global_variables\.json$/.test(path))
  .sort(([a],[b])=>packRank(files,a)-packRank(files,b))
- .reduce((scope,[,bytes])=>applyVariables(scope,parse(decode(bytes)).data),{...platformVariables}));}
+ .reduce((scope,[,bytes])=>flatScope(applyVariables(scope,parse(decode(bytes)).data)),{...platformVariables}));}

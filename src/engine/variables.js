@@ -13,21 +13,32 @@ function passThrough(value,key,outer){
  return value;
 }
 
+// A scope is an object whose prototype is the scope around it, so entering a control costs only what it changes.
+// Large packs carry hundreds of variables through every level; copying them took most of an import.
+const bindingsOf=(cache=>scope=>{
+ let root=scope;for(let up;(up=Object.getPrototypeOf(root))&&up!==Object.prototype;)root=up;
+ if(!cache.has(root))cache.set(root,Object.entries(root).filter(([key])=>key.startsWith('#')));
+ return cache.get(root);
+})(new WeakMap());
+
+/** Every variable visible in a scope as a plain object. */
+export function flatScope(scope){const result={};for(const key in scope)result[key]=scope[key];return result;}
+
 /** Build the variables visible to a control: inherited scope, defaults, own values, then matching `requires` rules. */
 export function applyVariables(scope,obj,{globals={},trace=[],path=[]}={}){
- // Most controls set no variables. Large packs carry hundreds in scope, so share it instead of copying.
- const entries=Object.entries(obj||{}).filter(([key])=>key.startsWith('$'));
- if(!entries.length&&!obj?.variables)return scope;
- const result={...scope};
+ // Most controls set no variables. They share the scope around them.
+ const own=obj?Object.keys(obj).filter(key=>key.charCodeAt(0)===36):[];
+ if(!own.length&&!obj?.variables)return scope;
+ const result=Object.create(scope);
  const assign=(key,value)=>{
-  value=passThrough(value,key,Object.hasOwn(result,key)?result[key]:globals[key]);
+  value=passThrough(value,key,key in result?result[key]:globals[key]);
   // Resolve against values already in scope; a later definition in the template must not change what was passed in.
-  if(typeof value==='string'&&value.startsWith('$')&&Object.hasOwn(result,value))value=result[value];
+  if(typeof value==='string'&&value.startsWith('$')&&value in result)value=result[value];
   if(value===undefined)return;
   result[key]=value;
  };
- for(const [key,value]of entries)if(key.endsWith('|default')&&!Object.hasOwn(result,key.slice(0,-8)))assign(key.slice(0,-8),value);
- for(const [key,value]of entries)if(!key.endsWith('|default'))assign(key,value);
+ for(const key of own)if(key.endsWith('|default')&&!(key.slice(0,-8) in result))assign(key.slice(0,-8),obj[key]);
+ for(const key of own)if(!key.endsWith('|default'))assign(key,obj[key]);
  for(const [index,rule]of ruleList(obj?.variables).entries()){
   if(!record(rule))continue;
   const evaluated=rule.requires===undefined?{value:true}:typeof rule.requires==='boolean'?{value:rule.requires}:evaluate(String(rule.requires),result,globals);
@@ -48,7 +59,7 @@ export function evaluate(source,scope,globals={},seen=new Set()){
   }catch(error){return {error:error.message};}
  }
  if(/^\$\w+$/.test(source)&&Object.hasOwn(context,source))return {value:context[source]};
- for(const key of Object.keys(scope))if(key.startsWith('#'))context[key]=scope[key];
+ for(const [key,value]of bindingsOf(scope))context[key]=value;
  return expression(source,context);
 }
 
@@ -56,7 +67,7 @@ export function evaluate(source,scope,globals={},seen=new Set()){
 export function dereference(value,scope,globals={},seen=new Set(),deep=true){
  if(typeof value==='string'){
   if(value.startsWith('$')){
-   const known=Object.hasOwn(scope,value)?scope:Object.hasOwn(globals,value)?globals:null;
+   const known=value in scope?scope:Object.hasOwn(globals,value)?globals:null;
    if(!known)return value;
    if(seen.has(value))throw Error('变量循环：'+value);
    return dereference(known[value],scope,globals,new Set([...seen,value]),deep);

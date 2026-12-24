@@ -1,7 +1,7 @@
 import {parse} from '../core.js';
 import {definitionLayers,documents,globalVariables,nestedDefinition,record} from './documents.js';
 import {applyModification} from './modifications.js';
-import {applyVariables,dereference} from './variables.js';
+import {applyVariables,dereference,flatScope} from './variables.js';
 import {isVanilla} from '../resources.js';
 
 const MAX_CONTROLS=30000,MAX_DEPTH=64;
@@ -9,9 +9,9 @@ const ruleList=value=>Array.isArray(value)?value:record(value)?[value]:[];
 
 /**
  * Resolve the controls of one document: merge pack layers, apply modifications, inherit templates and
- * substitute variables. Every output control records where it was written, so editors can find its source.
+ * substitute variables. `shallow` stops at the named root, for callers that only need its own properties. Every output control records where it was written, so editors can find its source.
  */
-export function expandDocument(files,file,{rootName,context={}}={}){
+export function expandDocument(files,file,{rootName,context={},shallow=false}={}){
  const {docs,index}=documents(files);
  const source=docs.get(file)||parse(new TextDecoder().decode(files.get(file)||new Uint8Array())).data;
  const globals=globalVariables(files),issues=[],origins=new Map(),variableTrace=[],reported=new Set();
@@ -91,8 +91,10 @@ export function expandDocument(files,file,{rootName,context={}}={}){
    result[key]=key==='modifications'||key==='variables'?v:value(v);
   }
   // Bindings read variables from the control or its ancestors, so only changed values are repeated here.
-  if(vars!==scope||path.length===1)for(const [key,v]of Object.entries(vars))if(key.startsWith('$')&&(v!==scope[key]||path.length===1))result[key]=value(v);
+  // A new scope holds only what this control assigned.
+  if(vars!==scope||path.length===1)for(const [key,v]of Object.entries(path.length===1?flatScope(vars):vars))if(key.startsWith('$')&&(v!==scope[key]||path.length===1))result[key]=value(v);
   origins.set(JSON.stringify(path),{file:own.file,template:layers.findLast(layer=>layer.name.includes('@'))?.name.split('@')[1],path:own.path});
+  if(shallow)return result;
   let controls=flat.controls;
   if(!controls&&Object.hasOwn(flat.raw,'controls')){
    let resolved;try{resolved=dereference(flat.raw.controls,vars,globals,new Set(),false);}catch(error){report(error.message,'error',path);}
