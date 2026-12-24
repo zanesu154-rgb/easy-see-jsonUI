@@ -73,11 +73,11 @@ const shell=new EditorShell({onMode:workspaceModeChanged,onInspect:()=>renderStu
 },onPlayer:()=>{if(scriptRuntime.playing){scriptRuntime.playing=false;scriptRuntime.stateMessage='已暂停脚本，修改状态后会重新预览。';scriptRuntime.update();}}});
 let applyingSample=false;
 const stateSamples=new StateSampleControls($('stateSamples'),{onApply:(value,options)=>{applyingSample=true;try{applySimulation(value);if(options.restoreDraft!==undefined)$('simulation').value=options.restoreDraft;}finally{applyingSample=false;}},onError:toast,getDraft:()=>$('simulation').value});
-let runtimeForm=null,runtimeHud=null,runtimeBase=null,runtimeReturn=null,runtimePending=false,runtimeDisplayKey='',runtimeTick=0,runtimeVisualKey='',runtimeSceneTick=0;
+let runtimeForm=null,runtimeContainer=null,runtimeHud=null,runtimeBase=null,runtimeReturn=null,runtimePending=false,runtimeDisplayKey='',runtimeTick=0,runtimeVisualKey='',runtimeSceneTick=0;
 const scriptRuntime=new ScriptControls($('scriptRuntime'),{
  onOutput:receiveScriptOutput,onSource:showScript,statusBar:$('scriptRunStatus'),getWorking:entry=>playerSaves.current(entry),onSnapshot:rememberPlayerState,
  onStart:()=>{runtimeBase={simulation:structuredClone(simulation),mode,activeForm,current,selection,homeVisible,navigationOrigin,draft:$('simulation').value,animation:$('animationEnabled').checked,dual:$('dualPreview').checked};playback.pause();$('dualPreview').checked=false;runtimeTick=0;runtimeVisualKey='';runtimeSceneTick=0;runtimeDisplayKey='';},
- onStop:()=>{clearTimeout(playerPreviewTimer);playerPreviewGeneration++;playerPreviewNeeded=false;playerPreviews.stop();if(playerPreviews.cache.status==='loading')playerPreviews.invalidate('idle');runtimeForm=null;runtimeHud=null;runtimeReturn=null;runtimeDisplayKey='';renderRuntimeForm($('scriptFormView'),null);if(runtimeBase){simulation=runtimeBase.simulation;mode=shell.mode==='edit'?'edit':'preview';activeForm=runtimeBase.activeForm;if(files.has(runtimeBase.current)){current=runtimeBase.current;selection=runtimeBase.selection;homeVisible=runtimeBase.homeVisible;navigationOrigin=runtimeBase.navigationOrigin;}const draft=runtimeBase.draft;playback.releaseScript();$('animationEnabled').checked=runtimeBase.animation;$('dualPreview').checked=runtimeBase.dual;runtimeBase=null;$('mode').value=mode;document.body.dataset.mode=mode;syncSimulation();$('simulation').value=draft;render();}}
+ onStop:()=>{clearTimeout(playerPreviewTimer);playerPreviewGeneration++;playerPreviewNeeded=false;playerPreviews.stop();if(playerPreviews.cache.status==='loading')playerPreviews.invalidate('idle');runtimeForm=null;runtimeContainer=null;runtimeHud=null;runtimeReturn=null;runtimeDisplayKey='';renderRuntimeForm($('scriptFormView'),null);if(runtimeBase){simulation=runtimeBase.simulation;mode=shell.mode==='edit'?'edit':'preview';activeForm=runtimeBase.activeForm;if(files.has(runtimeBase.current)){current=runtimeBase.current;selection=runtimeBase.selection;homeVisible=runtimeBase.homeVisible;navigationOrigin=runtimeBase.navigationOrigin;}const draft=runtimeBase.draft;playback.releaseScript();$('animationEnabled').checked=runtimeBase.animation;$('dualPreview').checked=runtimeBase.dual;runtimeBase=null;$('mode').value=mode;document.body.dataset.mode=mode;syncSimulation();$('simulation').value=draft;render();}}
 });
 shell.attachRuntime(scriptRuntime);
 const playerPreviews=new PlayerPreviewCatalog(cache=>{const entry=scriptRuntime.entry,work=playerSaves.current(entry);if(cache.status==='ready'&&work){playerSaves.setWorking(entry,work.state,{...work,previews:cache});for(const save of playerSaves.entries)if(save.entry===entry&&playerStateSignature(save.state)===playerStateSignature(work.state))save.previews=structuredClone(cache);}homeModel=null;sidebarModel=null;if(files.size){renderHome();renderViewNavigation();}});
@@ -121,18 +121,35 @@ function receiveScriptOutput(message){
  if(message.type==='form')runtimeForm=message.form;
  if(message.type==='formClosed')runtimeForm=null;
  if(message.type==='hud')runtimeHud={title:message.title,subtitle:message.subtitle,actionbar:message.actionbar,messages:message.messages};
- if(message.type==='snapshot'){if(message.reset){runtimeDisplayKey='';runtimeVisualKey='';renderRuntimeForm($('scriptFormView'),null);}runtimeForm=message.form;runtimeHud=message.hud;runtimeTick=message.tick;}
+ if(message.type==='snapshot'){if(message.reset){runtimeDisplayKey='';runtimeVisualKey='';renderRuntimeForm($('scriptFormView'),null);}runtimeForm=message.form;runtimeContainer=runtimeItems(message.container);runtimeHud=message.hud;runtimeTick=message.tick;}
  if(runtimePending)return;runtimePending=true;requestAnimationFrame(()=>{runtimePending=false;if(scriptRuntime.running){paintScriptOutput();if(!homeVisible&&shell.mode==='view')playback.followScript(runtimeTick/20);}});
 }
+// Snapshots come from imported code; keep only the plain fields the canvas uses.
+function runtimeItems(value){
+ if(!value||!Array.isArray(value.items))return null;
+ return {title:String(value.title??''),items:value.items.slice(0,2048).map(item=>item?{name:String(item.name??''),count:Number.isInteger(item.count)&&item.count>0?item.count:1}:null)};
+}
+function runtimeContainerRoute(){
+ const routes=model().routes.filter(route=>route.kind==='container'),title=runtimeContainer.title,root=JSON.parse(selection||'[]')[0];
+ const matches=routes.filter(route=>route.sample===title);
+ return matches.find(route=>route.screen.file===current&&route.node.path[0]===root)||matches[0]||routes.find(route=>route.sample==='普通箱子');
+}
 function paintScriptOutput(){
- const key=JSON.stringify([runtimeForm,runtimeHud]);if(key===runtimeDisplayKey)return;runtimeDisplayKey=key;
- if(runtimeForm&&!runtimeReturn)runtimeReturn={current,selection,homeVisible,navigationOrigin,simulation,activeForm};
+ const key=JSON.stringify([runtimeForm,runtimeContainer,runtimeHud]);if(key===runtimeDisplayKey)return;runtimeDisplayKey=key;
+ const shown=runtimeForm||runtimeContainer;
+ if(shown&&!runtimeReturn)runtimeReturn={current,selection,homeVisible,navigationOrigin,simulation,activeForm};
  mode=shell.mode==='edit'?'edit':'preview';$('mode').value=mode;document.body.dataset.mode=mode;activeForm=null;
- if(runtimeForm)homeVisible=false;
+ if(shown)homeVisible=false;
  const bindings={...simulation.bindings};for(const name of ['#title_text','#body_text','#form_text','#text','#hud_title_text_string','#hud_subtitle_text_string','#hud_actionbar_text_string'])delete bindings[name];
  simulation={...simulation,bindings,title:runtimeHud?.title||'',subtitle:runtimeHud?.subtitle||'',actionbar:runtimeHud?.actionbar||'',formTitle:runtimeForm?.title||'',formBody:runtimeForm?.body||'',formButtons:runtimeForm?.buttons||[],chatMessages:runtimeHud?.messages||[]};
  const route=runtimeForm?.kind==='action'&&routeForTitle(model(),runtimeForm.title);
  if(route){const selectedPath=JSON.parse(selection||'[]');if(current!==route.screen.file||!route.node.path.every((part,index)=>selectedPath[index]===part))selection=route.node.id;current=route.screen.file;navigationOrigin=null;}
+ else if(!runtimeForm&&runtimeContainer){
+  const target=runtimeContainerRoute(),{containerSample,...rest}=simulation;
+  simulation={...rest,containerTitle:runtimeContainer.title,containerItems:runtimeContainer.items};
+  if(target){current=target.screen.file;selection=target.node.id;navigationOrigin=null;expanded.add(target.screen.id);}
+  else toast('脚本打开了箱子，但资源包里没有找到对应的箱子界面。');
+ }
  else if(!runtimeForm){
   const last=runtimeHud?.messages?.at(-1)?.text;
   if(last)simulation.bindings['#text']=last;
@@ -157,7 +174,7 @@ function paintScriptOutput(){
    }
   }
  }
- if(!runtimeForm)runtimeReturn=null;
+ if(!shown)runtimeReturn=null;
  const visualKey=JSON.stringify([current,JSON.parse(selection||'[]')[0],runtimeForm?.id,runtimeForm?null:[runtimeHud?.title,runtimeHud?.subtitle,runtimeHud?.actionbar]]);if(visualKey!==runtimeVisualKey){runtimeVisualKey=visualKey;runtimeSceneTick=runtimeTick;}simulation.runtimeSceneTick=runtimeSceneTick;
  syncSimulation();render();
  const custom=runtimeForm?.kind==='action'&&route&&route.kind!=='fallback'&&route.sample!==undefined&&$('canvas').querySelectorAll('.control').length>1;
@@ -495,7 +512,10 @@ function currentContainer(){
 }
 // Script-driven containers show one page at a time; let the viewer pick which sample page to look at.
 function renderContainerPages(){
- const select=$('containerPage'),pages=homeVisible?[]:routePages(files,currentContainer());select.hidden=!pages.length;select.replaceChildren();if(!pages.length)return;
+ const select=$('containerPage'),pages=homeVisible?[]:routePages(files,currentContainer());const running=scriptRuntime.running&&Boolean(runtimeContainer);
+ let run=$('containerScript');if(!run){run=button('',()=>{if(scriptRuntime.running&&runtimeContainer)scriptRuntime.stop();else scriptRuntime.openContainer();});run.id='containerScript';select.after(run);}
+ run.hidden=!running&&(!pages.length||!scriptRuntime.canOpenContainer());run.textContent=running?'停止脚本':'运行脚本看真实数据';run.title=running?'停止后回到示例页':'在隔离环境中运行包里的脚本：不能联网，也不能读写本机文件。点击画面里的按钮会由脚本处理。';
+ select.hidden=!pages.length||running;select.replaceChildren();if(!pages.length||running)return;
  const texts=languageTexts(files),option=(value,label)=>{const item=document.createElement('option');item.value=value;item.textContent=label;select.append(item);};
  pages.forEach((page,i)=>option(page.id,`示例页 ${i+1}/${pages.length} · ${page.title?stripFormatting(localize(texts,page.title)):page.id}`));
  option('','不用示例（空格子）');
@@ -555,7 +575,7 @@ $('demo').onclick=()=>{scriptRuntime.stop();activeForm=null;record();presets.cle
 function showForm(form,preserve=false){homeVisible=false;const navigation=navigationModel(files,screens(files)),route=routeForTitle(navigation,titleSample(form)),saved=route&&routePreset(route);if(!preserve&&saved)simulation=structuredClone(saved);activeForm=form;const project=screens(files),matches=project.entries.filter(s=>s.links.some(f=>f.id===form.id));const target=sceneForForm(project.entries,form);if(!preserve&&!saved){const titleField=form.fields.find(f=>f.kind==='title'),prefix=titleField?.parts?.slice(0,titleField.parts.indexOf(null)).join('');const keep=form.titlePattern&&prefix&&simulation.formTitle?.startsWith(prefix);simulation={...simulation,formTitle:keep?simulation.formTitle:titleSample(form),formBody:keep?simulation.formBody||'':fieldSample(form.fields.find(f=>f.kind==='body')),formButtons:keep?formButtons(simulation,form):formButtons({},form)}};syncSimulation();if(target){current=target.file;selection=route?.screen.id===target.id?route.node.id:target.node.id;expanded.add(target.id);render();$('screenName').textContent=(form.displayTitle||stripFormatting(form.title))+' · 自定义表单';if($('canvas').querySelectorAll('.control').length>1)return;toast('该布局缺少可渲染的模板，暂显示标准表单。');}render();$('canvas').replaceChildren();$('screenName').textContent=form.title+' · '+(matches.length>1?'多个布局候选，暂用标准表单':'标准表单模拟');const box=document.createElement('div');box.className='form-simulation';const title=document.createElement('h2');paintText(title,simulation.formTitle??form.title);box.append(title);const previewFields=[{kind:'body',text:simulation.formBody||''},...formButtons(simulation,form).map(v=>({...v,kind:'button'}))];for(const field of previewFields){if(field.kind==='title')continue;const el=field.kind==='button'?button('',()=>{if(mode==='preview'){ $('clickResult').textContent='点击：button.form_button_click · 序号：'+field.index;followButton(form,field.index)}else inspectScript(form,field)}):document.createElement('p');if(field.texture){const show=()=>{const found=textureResource(files,form.file,field.texture);if(found.path){const img=document.createElement('img'),url=URL.createObjectURL(new Blob([files.get(found.path)],{type:'image/png'}));urls.push(url);img.src=url;img.alt='';el.prepend(img)}else if(found.pending)loadTextures([found.official]).then(count=>{if(count&&el.isConnected)show()})};show()}const label=document.createElement('span');paintText(label,field.dynamic?'[动态内容]':field.text);el.append(label);box.append(el)}$('canvas').append(box);const buttons=box.querySelectorAll('button').length;$('collectionStats').textContent=`按钮数据 ${formButtons(simulation,form).length} 项 · 标准表单按钮 ${buttons} 个`;$('controlStats').textContent='标准表单模拟（未使用 JSON UI 集合布局）';inspectScript(form);}
 function inspectScript(form,field){$('properties').replaceChildren();const h=document.createElement('h3');h.textContent=stripFormatting(field?field.text:form.title);const note=document.createElement('small');note.textContent='脚本：'+form.file+':'+form.line+'。'+(form.items.length?'候选触发物品：'+form.items.join('、'):'未识别到确定的物品触发入口。')+' 标准脚本表单字段暂只读；动态逻辑不执行。';$('properties').append(h,note);}
 function followButton(form,index){const jump=form.jumps.find(j=>j.index===index),target=jump&&screens(files).forms.find(f=>f.id===jump.target);if(target)showForm(target);else toast('该按钮的跳转无法静态确定，未执行游戏脚本。');}
-function activateControl(n,ns){let b=n;while(b&&b.obj.type!=='button')b=b.parent;if(!b)return;const item=runtimeNodes.get(b.id);if(item?._containerIndex!==undefined){$('clickResult').textContent='容器格子序号：'+item._containerIndex+' · '+(item._containerItem?.name||'空格');return;}if(scriptRuntime.running&&runtimeForm&&[b.obj.$pressed_button_name,...(b.obj.button_mappings||[]).map(m=>m.to_button_id)].some(id=>['button.menu_exit','button.menu_cancel','button.close'].includes(id))){scriptRuntime.respond({canceled:true});return;}const index=item?._collectionIndex;const buttonId=b.obj.button_mappings?.find(m=>m.from_button_id==='button.menu_select')?.to_button_id||'button.form_button_click';$('clickResult').textContent='点击：'+buttonId+' · 序号：'+(index??'未绑定集合');if(index===undefined){toast('该按钮没有可确定的集合序号。');return}if(scriptRuntime.running&&runtimeForm&&simulation.formTitle===runtimeForm.title){scriptRuntime.respond({selection:index});return;}if(activeForm)followButton(activeForm,index);else toast('已记录按钮序号；当前没有关联脚本跳转。');}
+function activateControl(n,ns){let b=n;while(b&&b.obj.type!=='button')b=b.parent;if(!b)return;const item=runtimeNodes.get(b.id);if(item?._containerIndex!==undefined){$('clickResult').textContent='容器格子序号：'+item._containerIndex+' · '+(item._containerItem?.name||'空格');if(scriptRuntime.running&&runtimeContainer&&!runtimeForm&&item._context?._collectionName==='container_items')scriptRuntime.click(item._containerIndex);return;}if(scriptRuntime.running&&runtimeForm&&[b.obj.$pressed_button_name,...(b.obj.button_mappings||[]).map(m=>m.to_button_id)].some(id=>['button.menu_exit','button.menu_cancel','button.close'].includes(id))){scriptRuntime.respond({canceled:true});return;}const index=item?._collectionIndex;const buttonId=b.obj.button_mappings?.find(m=>m.from_button_id==='button.menu_select')?.to_button_id||'button.form_button_click';$('clickResult').textContent='点击：'+buttonId+' · 序号：'+(index??'未绑定集合');if(index===undefined){toast('该按钮没有可确定的集合序号。');return}if(scriptRuntime.running&&runtimeForm&&simulation.formTitle===runtimeForm.title){scriptRuntime.respond({selection:index});return;}if(activeForm)followButton(activeForm,index);else toast('已记录按钮序号；当前没有关联脚本跳转。');}
 function startDrag(e,n,el,previewMove){
   if($('animationEnabled').checked||!sourcePath(n)||fileProtection().locked||mode!=='edit'||e.button!==0||!at(data().data,sourcePath(n)))return;
   e.stopPropagation();

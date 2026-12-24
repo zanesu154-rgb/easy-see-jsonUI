@@ -4,7 +4,7 @@ const frameSource=`<!doctype html><meta http-equiv="Content-Security-Policy" con
 let worker;addEventListener('message',event=>{if(event.source!==parent)return;const message=event.data;if(message.type==='boot'){worker=new Worker(URL.createObjectURL(new Blob([message.code],{type:'text/javascript'})));worker.onmessage=event=>parent.postMessage(event.data,'*');worker.onerror=event=>parent.postMessage({type:'fatal',message:event.message},'*');}else worker?.postMessage(message);});parent.postMessage({type:'frameReady'},'*');<\/script>`;
 let trustedCode;
 async function workerCode(){
- if(!trustedCode)trustedCode=Promise.all(['../vendor/babel/babel.min.cjs','./player-saves.js','./state-observer.js','./script-engine.js','./script-loader.js','./player-session.js','./script-worker.js'].map(path=>fetch(new URL(path,import.meta.url)).then(response=>{if(!response.ok)throw Error('无法加载脚本运行组件');return response.text();}))).then(parts=>parts.map((source,i)=>i?source.replace(/^import .*;\s*$/gm,'').replace(/^export /gm,''):source).join('\n')+'\nscriptWorkerMain();').catch(error=>{trustedCode=null;throw error;});
+ if(!trustedCode)trustedCode=Promise.all(['../vendor/babel/babel.min.cjs','./player-saves.js','./state-observer.js','./script-entities.js','./script-engine.js','./script-loader.js','./player-session.js','./script-worker.js'].map(path=>fetch(new URL(path,import.meta.url)).then(response=>{if(!response.ok)throw Error('无法加载脚本运行组件');return response.text();}))).then(parts=>parts.map((source,i)=>i?source.replace(/^import .*;\s*$/gm,'').replace(/^export /gm,''):source).join('\n')+'\nscriptWorkerMain();').catch(error=>{trustedCode=null;throw error;});
  return trustedCode;
 }
 export class ScriptSandbox{
@@ -13,7 +13,7 @@ export class ScriptSandbox{
   if(event.source!==this.frame?.contentWindow)return;
   const message=event.data;if(!message||typeof message!=='object')return;
   if(message.type==='frameReady')this.frame.contentWindow.postMessage({type:'boot',code},'*');
-  else if(message.type==='ready')this.request({type:'start',entry,sources:project.sources,seed});
+  else if(message.type==='ready')this.request({type:'start',entry,sources:project.sources,entities:project.entities,seed});
   else{this.onMessage(message);if(['snapshot','failed','preview'].includes(message.type)){clearTimeout(this.startTimer);const timer=this.requests.get(message.request);clearTimeout(timer);this.requests.delete(message.request);}if(message.type==='progress')this.arm(message);}
  };window.addEventListener('message',this.listener);this.frame.srcdoc=frameSource;document.body.append(this.frame);this.startTimer=setTimeout(()=>this.timeout(),30000);}
  arm(message){clearTimeout(this.startTimer);this.startTimer=setTimeout(()=>this.timeout(),15000);}

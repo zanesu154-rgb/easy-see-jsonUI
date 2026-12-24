@@ -26,8 +26,10 @@
 - onScreenDisplay.setTitle/updateSubtitle/setActionBar/clearTitle；sendMessage 及基本 rawtext 文本。
 - 有限的 @s/@a 玩家命令：give、tag add/remove、scoreboard objectives add、scoreboard players set/add/remove、title/titleraw。选择器过滤、execute、函数及其他世界命令不执行并记录缺口。
 - 空世界查询返回 []，未模拟的 block/component 返回 undefined；未知方法记录 API 名、次数、首次堆栈。不是所有未知属性都有可兼容的类型；错误将显示源位置。
+- 实体箱子：`spawnEntity`、`getEntities`（type/tags/name/距离过滤）、实体标签、名称、传送和移除；格子数取自包内实体定义的 `minecraft:inventory`。打开、点击格子、关闭依次触发 playerInteractWithEntity、entityContainerOpened、playerInventoryItemChange、entityContainerClosed。点击按“把该格物品放进玩家背包”处理，对应 `button.container_auto_place`；不模拟拖动、拆分和放回。最多 1000 个实体，每个最多 2048 格。
+- 启动时触发 system 的 startup 和 world 的 worldLoad；自定义命令与组件的注册只接收，不执行。
 
-不模拟真实实体、方块、战斗、结构、空间查询、权限变更或完整 Script API。外部依赖只提供 @minecraft/server 和 @minecraft/server-ui；其他模块会明确报错。支持常见普通 JavaScript ES 模块，顶层 await、TypeScript 和其他脚本语言不在本轮支持范围。CommonJS 转换覆盖实测循环依赖与 live import，但不承诺所有 ES 模块 TDZ/初始化次序边界都与游戏完全一致。
+不模拟实体的移动、AI 与物理，也不模拟方块、战斗、结构、空间查询、权限变更或完整 Script API。外部依赖只提供 @minecraft/server 和 @minecraft/server-ui；其他模块会明确报错。支持常见普通 JavaScript ES 模块，顶层 await、TypeScript 和其他脚本语言不在本轮支持范围。CommonJS 转换覆盖实测循环依赖与 live import，但不承诺所有 ES 模块 TDZ/初始化次序边界都与游戏完全一致。
 
 ## 隔离与生命周期
 

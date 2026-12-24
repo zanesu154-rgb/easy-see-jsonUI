@@ -1,6 +1,6 @@
 import {normalizePlayerState} from './player-saves.js';
 import {projectStateHash} from './player-previews.js';
-import {scriptProject,actionCandidates} from './script-project.js';
+import {scriptProject,actionCandidates,containerActions} from './script-project.js';
 import {ScriptSandbox} from './script-sandbox.js';
 import {stripFormatting} from './text.js';
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
@@ -23,7 +23,7 @@ export class ScriptControls{
   this.triggerButton=el('button','触发动作');this.triggerButton.id='triggerScriptAction';this.triggerButton.onclick=()=>this.trigger();this.body.append(this.triggerButton);
   this.body.append(el('small','物品动作是从脚本引用中提取的候选项；分支是否响应由脚本决定。'));
   const clock=el('div');clock.className='script-clock';this.play=el('button','播放');this.play.id='playScriptTicks';this.play.onclick=()=>{this.playing=!this.playing;this.update();};this.step=el('button','前进 1 tick');this.step.id='stepScriptTick';this.step.onclick=()=>this.send({type:'advance',ticks:1});this.forward=el('button','快进 1 秒');this.forward.id='forwardScriptTicks';this.forward.onclick=()=>this.send({type:'advance',ticks:20});this.speed=el('select');this.speed.id='scriptSpeed';this.speed.setAttribute('aria-label','脚本时间速度');for(const n of [1,2,4,10]){const option=el('option',n+'×');option.value=n;this.speed.append(option);}this.clock=el('output','0 tick · 0.00 秒');this.clock.id='scriptClock';clock.append(this.play,this.step,this.forward,this.speed,this.clock);this.body.append(clock);
-  this.close=el('button','关闭当前表单');this.close.id='closeScriptForm';this.close.onclick=()=>this.respond({canceled:true});this.body.append(this.close);
+  this.close=el('button','关闭当前界面');this.close.id='closeScriptForm';this.close.onclick=()=>this.snapshot?.form?this.respond({canceled:true}):this.send({type:'closeContainer'});this.body.append(this.close);
   const issues=el('details');issues.append(el('summary','未模拟 API / 运行信息'));this.issueList=el('div');this.issueList.id='scriptDiagnostics';issues.append(this.issueList);this.body.append(issues);
   const output=el('details');output.append(el('summary','HUD / 聊天输出'));this.outputText=el('pre');this.outputText.id='scriptOutputs';output.append(this.outputText);this.body.append(output);
   this.errorBar=el('div');this.errorBar.id='scriptErrors';this.body.append(this.errorBar);
@@ -37,9 +37,13 @@ export class ScriptControls{
   if(!this.entry)this.entry=this.pack.value;this.container.hidden=!project.packs.length;this.update();
  }
  async boot(options={}){
-  if(!this.project||!this.pack.value)return;this.stop();this.entry=this.pack.value;const work=this.getWorking?.(this.entry);this.lastAction=options.action??work?.action??null;this.pendingReopen=(options.reopen||work?.reopenOnStart)?this.lastAction:null;this.stateMessage='';this.onStart?.();this.running=true;this.initialized=false;this.busy=true;this.snapshot=null;this.actions.replaceChildren();this.candidates=null;this.status.textContent='正在加载脚本模块…';this.lastError=null;this.errorBar.replaceChildren();this.issueList.replaceChildren();this.update();
+  if(!this.project||!this.pack.value)return;this.stop();this.pendingContainer=Boolean(options.container);this.entry=this.pack.value;const work=this.getWorking?.(this.entry);this.lastAction=options.action??work?.action??null;this.pendingReopen=!options.container&&(options.reopen||work?.reopenOnStart)?this.lastAction:null;this.stateMessage='';this.onStart?.();this.running=true;this.initialized=false;this.busy=true;this.snapshot=null;this.actions.replaceChildren();this.candidates=null;this.status.textContent='正在加载脚本模块…';this.lastError=null;this.errorBar.replaceChildren();this.issueList.replaceChildren();this.update();
   try{await this.sandbox.start(this.project,this.entry,options.seed??work?.state??{});}catch(error){if(this.running)this.receive({type:'fatal',message:error.message});}
  }
+ // Which items open a container is known before running anything: it only needs the source text.
+ canOpenContainer(){return Boolean(this.project?.packs.some(pack=>!pack.missing)&&containerActions(this.project,Object.keys(this.project.sources)).length);}
+ openContainer(){if(!this.running){this.boot({container:true});return;}const action=this.candidates?.find(item=>item.event==='openContainer');if(!action||this.busy)return;this.lastAction=action;this.send({type:'trigger',action});}
+ click(index){this.send({type:'container',index});}
  stop(){const wasRunning=this.running;this.playing=false;this.running=false;this.busy=false;this.sandbox.stop();if(wasRunning){this.status.textContent='已停止';this.onStop?.();}this.update();}
  send(message){if(!this.running||this.busy)return;this.busy=true;this.update();this.sandbox.request(message);}
  trigger(){const action=this.candidates?.[Number(this.actions.value)];if(!action)return;this.lastAction={...action,scriptId:this.scriptId.value,message:this.scriptMessage.value};this.send({type:'trigger',action:this.lastAction});}
@@ -59,6 +63,7 @@ export class ScriptControls{
   for(const issue of message.unsupported.slice(0,100)){const button=el('button',issue.count+' 次 · '+issue.api);button.onclick=()=>this.openError(issue);this.issueList.append(button);}
   for(const row of message.logs.filter(row=>row.level==='warn'||row.level==='error').slice(-15)){const button=el('button',stripFormatting(row.text));button.onclick=()=>this.openError({stack:row.text});this.issueList.append(button);}
   this.update();if(this.initialized)this.onOutput?.({...message,type:'snapshot'});if(message.operation==='start'&&this.pendingReopen&&message.type==='snapshot'){const action=this.pendingReopen;this.pendingReopen=null;this.refresh(message.state,action);}
+  if(message.operation==='start'&&this.pendingContainer){this.pendingContainer=false;if(message.type==='snapshot')this.openContainer();}
  }
  renderOutput(hud){if(!hud)return;const text=['标题：'+stripFormatting(hud.title||''),'副标题：'+stripFormatting(hud.subtitle||''),'动作栏：'+stripFormatting(hud.actionbar||''),...(hud.messages||[]).map(row=>'['+row.tick+'] '+stripFormatting(row.text))].join('\n');if(this.outputText.textContent!==text)this.outputText.textContent=text;}
  syncEventFields(){const scriptEvent=this.candidates?.[Number(this.actions.value)]?.event==='scriptEventReceive';this.scriptId.hidden=!scriptEvent;this.scriptMessage.hidden=!scriptEvent;}
@@ -66,7 +71,7 @@ export class ScriptControls{
  update(){
   this.start.disabled=this.busy||!this.pack.value;this.start.textContent=this.running?'重启当前状态':'启动脚本';this.stopButton.disabled=!this.running;this.triggerButton.disabled=!this.running||!this.initialized||this.busy||!this.actions.options.length;
   for(const button of [this.play,this.step,this.forward])button.disabled=!this.running||!this.initialized||this.busy;
-  this.play.textContent=this.playing?'暂停':'播放';this.close.disabled=!this.running||this.busy||!this.snapshot?.form;
+  this.play.textContent=this.playing?'暂停':'播放';this.close.disabled=!this.running||this.busy||!(this.snapshot?.form||this.snapshot?.container);
   if(this.statusBar){this.statusBar.hidden=!this.running&&!this.lastError;this.statusBar.replaceChildren(el('span',this.running?'脚本 '+(this.playing?'播放':'暂停')+' · '+(this.snapshot?.tick||0)+' tick · '+(this.snapshot?.unsupported?.length||0)+' 种未模拟 API':''));if(this.lastError){const location=scriptLocation(this.lastError),node=el(location?'button':'span',(location?location.file.split('/').at(-1)+':'+location.line+' · ':'')+this.lastError.message);node.title=(location?location.file+':'+location.line+' · ':'')+this.lastError.message;if(location)node.onclick=()=>this.openError(this.lastError);this.statusBar.append(node);}}
   if(this.statusBar&&this.stateMessage&&this.running){const message=el('span',this.stateMessage);message.title=this.stateMessage;message.className='state-notice';this.statusBar.append(message);}
   this.onState?.();
