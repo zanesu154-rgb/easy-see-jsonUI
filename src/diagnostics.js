@@ -24,7 +24,7 @@ export function sceneIssues({parsed,resolved,ns,runtime,files,file,rootName,layo
     if(o.texture) {
       if(!resources.has(o.texture))resources.set(o.texture,textureResource(files,file,o.texture));
       const resource=resources.get(o.texture);
-      if(['missing','ambiguous'].includes(resource.status))issues.push({path:n.path,severity:'warning',message:o.texture+'：'+resource.message});
+      if(!resource.pending&&['missing','ambiguous'].includes(resource.status))issues.push({path:n.path,severity:'warning',message:o.texture+'：'+resource.message});
     }
   }
   issues.push(...resolved.issues.filter(i=>(!rootName||!i.path||i.path[0]===rootName)&&(i.severity==='error'||!i.path||runtime.has(JSON.stringify(i.path))&&!runtime.get(JSON.stringify(i.path))._layoutHidden)));
@@ -39,5 +39,5 @@ export function sceneIssues({parsed,resolved,ns,runtime,files,file,rootName,layo
     }
     return false;
   };
-  return groupIssues([...issues,...layoutIssues].map(issue=>container&&issue.severity==='info'&&issue.path&&native(issue.path)?{...issue,category:'container-runtime'}:issue.severity==='info'&&issue.path&&native(issue.path)?{...issue,category:'vanilla-runtime'}:issue));
+  return groupIssues([...issues,...layoutIssues].map(issue=>container&&issue.severity!=='error'&&issue.path&&native(issue.path)?{...issue,category:'container-runtime'}:issue.severity!=='error'&&issue.path&&native(issue.path)?{...issue,category:'vanilla-runtime'}:issue));
 }

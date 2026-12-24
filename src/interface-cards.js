@@ -4,7 +4,12 @@ import {instantiateCollections} from './collections.js';
 import {layoutScene} from './layout.js';
 import {presentScene} from './scene-presentation.js';
 import {sceneIssues} from './diagnostics.js';
-import {texturePath} from './runtime.js';
+import {textureResource} from './resources.js';
+import {tintFilter} from './tint.js';
+import {textureInfo,textureRegion} from './texture-style.js';
+import {nineSlice,sliceRects} from './engine/nine-slice.js';
+import {languageTexts} from './engine/language.js';
+import {packContent} from './container-samples.js';
 import {nodeContains,screenLabel} from './navigation.js';
 
 export function cardAnalysis(files,screen,simulation,route){
@@ -14,35 +19,36 @@ export function cardAnalysis(files,screen,simulation,route){
   // Layout and counts must use this branch, including hidden descendants, rather
   // than every sibling under long_form. Keep original paths for diagnostics.
   const ns=route?all.filter(n=>nodeContains(route.node,n)).map(n=>n.id===rootId?{...n,parent:null}:n):all;
-  const scene=layoutScene(ns,rootId,{width:640,height:360,simulation,mode:'preview'}),presentation=presentScene(ns,scene);
+  const scene=layoutScene(ns,rootId,{width:640,height:360,simulation,mode:'preview',texts:languageTexts(files)}),presentation=presentScene(ns,scene);
   let issues=sceneIssues({parsed:{data:resolved.data},resolved,ns,runtime:scene.runtime,files,file:screen.file,rootName:screen.node.name,layoutIssues:scene.issues});
   if(route)issues=issues.filter(issue=>!issue.path&&!issue.paths?.length||(issue.paths||[issue.path]).some(path=>path.every((part,i)=>route.node.path[i]===part)||route.node.path.every((part,i)=>path[i]===part)));
-  return {scene,presentation,issues};
+  const content=route?.kind==='container'?packContent(ns,resolved.origins,screen.node.name):null;
+  return {scene,presentation,issues,content};
 }
 
 // A local layout overview, not a second editor renderer. Selection always opens
 // the full fidelity canvas. No imported scripts or remote image URLs are run.
 async function thumbnail(canvas,files,screen,simulation,route,isActive=()=>true){
   if(!isActive())return;
-  const {scene,presentation,issues}=cardAnalysis(files,screen,simulation,route);
-  const context=canvas.getContext('2d');context.fillStyle='#252c38';context.fillRect(0,0,320,180);context.scale(.5,.5);
+  const {scene,presentation,issues,content}=cardAnalysis(files,screen,simulation,route);
+  const context=canvas.getContext('2d');context.setTransform(1,0,0,1,0,0);context.fillStyle='#252c38';context.fillRect(0,0,320,180);context.scale(.5,.5);
   const visual=[...presentation].filter(([id,item])=>item.visible&&item.opacity>0&&item.rect.w>0&&item.rect.h>0&&['image','label','button'].includes(scene.runtime.get(id)?.type)).map(([,item])=>item.rect);
   if(visual.length){
     const left=Math.min(...visual.map(r=>r.x)),top=Math.min(...visual.map(r=>r.y)),width=Math.max(...visual.map(r=>r.x+r.w))-left,height=Math.max(...visual.map(r=>r.y+r.h))-top;
     const scale=Math.min(608/Math.max(width,1),328/Math.max(height,1));
     context.translate((640-width*scale)/2,(360-height*scale)/2);context.scale(scale,scale);context.translate(-left,-top);
   }
-  const imageCache=new Map(),pathCache=new Map();
+  const imageCache=new Map(),pathCache=new Map(),pending=new Set();
   const imageFor=path=>{if(!imageCache.has(path))imageCache.set(path,(async()=>{const url=URL.createObjectURL(new Blob([files.get(path)]));try{const image=new Image();image.src=url;await image.decode();return image;}finally{URL.revokeObjectURL(url);}})());return imageCache.get(path);};
   for(const [id,item]of [...presentation].sort(([,a],[,b])=>a.layer-b.layer)){
     if(!canvas.isConnected||!isActive())return;
     if(!item.visible)continue;
     const obj=scene.runtime.get(id),r=item.rect;context.save();context.globalAlpha=item.opacity;
     if(item.clip){context.beginPath();context.rect(item.clip.x,item.clip.y,item.clip.w,item.clip.h);context.clip();}
-    if(obj.type==='image'&&!pathCache.has(obj.texture))pathCache.set(obj.texture,texturePath(files,screen.file,obj.texture));
+    if(obj.type==='image'&&!pathCache.has(obj.texture)){const found=textureResource(files,screen.file,obj.texture);pathCache.set(obj.texture,found.path);if(found.pending)pending.add(found.official);}
     const path=obj.type==='image'&&pathCache.get(obj.texture);
     if(path){
-      try{const image=await imageFor(path);context.imageSmoothingEnabled=false;context.drawImage(image,r.x,r.y,r.w,r.h);}catch{}
+      try{const image=await imageFor(path);context.imageSmoothingEnabled=false;context.filter=tintFilter(obj.color)||'none';const info=textureInfo(files,path),region=textureRegion(obj),slice=nineSlice(info.metadata,info.dimensions,obj);if(region)context.drawImage(image,...region,r.x,r.y,r.w,r.h);else if(slice)for(const part of sliceRects(slice,info.dimensions,r.w,r.h))context.drawImage(image,part.sx,part.sy,part.sw,part.sh,r.x+part.x,r.y+part.y,part.w,part.h);else context.drawImage(image,r.x,r.y,r.w,r.h);}catch{}
     }else if(['panel','screen','button'].includes(obj.type)){context.strokeStyle=obj.type==='button'?'#8bbda5':'#526575';context.strokeRect(r.x,r.y,r.w,r.h);}
     if(scene.textLayouts.has(id)){
       const layout=scene.textLayouts.get(id);context.font='8px sans-serif';context.fillStyle=item.color?`rgb(${item.color.map(c=>c*255).join(',')})`:'#e3e8ef';context.textBaseline='top';
@@ -50,11 +56,13 @@ async function thumbnail(canvas,files,screen,simulation,route,isActive=()=>true)
     }
     context.restore();
   }
-  return {total:scene.total,issues:issues.length,visible:[...presentation.values()].filter(p=>p.visible).length};
+  const visible=[...presentation].filter(([id,item])=>item.visible&&item.opacity>0&&(!content||content.has(id))&&['image','label','button','custom'].includes(scene.runtime.get(id)?.type)).length;
+  // Values that only the running game provides are not problems in the pack.
+  return {total:scene.total,issues:issues.filter(issue=>!['vanilla-runtime','container-runtime'].includes(issue.category)).length,visible,pending:[...pending]};
 }
 
 const generations=new WeakMap(),observers=new WeakMap();
-export function interfaceCards(container,model,files,{simulation,presetFor,openScreen,openRoute,compact=false,lazy=false,cardData}){
+export function interfaceCards(container,model,files,{simulation,presetFor,openScreen,openRoute,compact=false,lazy=false,cardData,loadTextures}){
   observers.get(container)?.disconnect();const generation={};generations.set(container,generation);const active=()=>container.isConnected&&!container.hidden&&generations.get(container)===generation;
   container.replaceChildren();const jobs=[];
   for(const [category,screens]of model.groups){
@@ -78,7 +86,10 @@ export function interfaceCards(container,model,files,{simulation,presetFor,openS
           if(key&&!sample[key])sample={...sample,[key]:trigger.name+'示例'};
         }
         const playerData=cardData?.(screen,entry.route,sample);if(playerData){card.dataset.playerState=playerData.status;const caption=document.createElement('span');caption.className='thumbnail-state';caption.textContent=playerData.caption||'当前玩家存档';card.append(caption);if(!playerData.simulation){stats.textContent=caption.textContent;continue;}sample=playerData.simulation||sample;}
-        jobs.push({card,run:async()=>{try{const result=await thumbnail(canvas,files,screen,sample,entry.route,active);if(result){card.dataset.count=result.total;stats.textContent=`定义 ${result.total} · 问题 ${result.issues} 类`+(result.visible?'':' · 模拟数据未触发显示');}}catch{stats.textContent='布局暂不可预览，点击查看定义与诊断';}}});
+        const job={card,run:async()=>{try{const result=await thumbnail(canvas,files,screen,sample,entry.route,active);if(result){card.dataset.count=result.total;stats.textContent=`定义 ${result.total} · 问题 ${result.issues} 类`+(result.visible?'':' · 模拟数据未触发显示');
+          // Draw this card once more when the textures it lacked have been read.
+          if(result.pending.length&&loadTextures)loadTextures(result.pending).then(count=>{if(count&&active()){queue.push(job);drain();}});}}catch{stats.textContent='布局暂不可预览，点击查看定义与诊断';}}};
+        jobs.push(job);
       }
     }
   }

@@ -12,11 +12,11 @@ export function generatedHeader(source){
 }
 
 export class EditSession{
-  originals=new Map();protection=new Map();
-  snapshot(){return {originals:new Map(this.originals),protection:new Map(this.protection)};}
-  restore(value){this.originals=new Map(value.originals);this.protection=new Map(value.protection);}
+  originals=new Map();protection=new Map();packOrder=[];
+  snapshot(){return {originals:new Map(this.originals),protection:new Map(this.protection),packOrder:[...this.packOrder]};}
+  restore(value){this.originals=new Map(value.originals);this.protection=new Map(value.protection);this.packOrder=[...value.packOrder||[]];}
   acceptImport(files,{replace=false,changedPaths=[...files.keys()]}={}){
-    if(replace){this.originals.clear();this.protection.clear();}
+    if(replace){this.originals.clear();this.protection.clear();this.packOrder=[];}
     for(const path of changedPaths)if(files.has(path)&&!isVanilla(path)&&!isEditorFile(path))this.originals.set(path,files.get(path));
   }
   protected(path,bytes){
@@ -25,13 +25,15 @@ export class EditSession{
     const locked=this.protection.has(path)?this.protection.get(path):Boolean(header);
     return {locked,reason:locked?(header||'已手动标记为生成文件'):''};
   }
-  settings(){return JSON.stringify({version:1,generatedFiles:Object.fromEntries([...this.protection].sort(([a],[b])=>a.localeCompare(b)))},null,2)+'\n';}
+  settings(){return JSON.stringify({version:1,generatedFiles:Object.fromEntries([...this.protection].sort(([a],[b])=>a.localeCompare(b))),...(this.packOrder.length?{packOrder:this.packOrder}:{})},null,2)+'\n';}
   loadSettings(source){
     const value=JSON.parse(source);
     if(value?.version!==1||!value.generatedFiles||typeof value.generatedFiles!=='object'||Array.isArray(value.generatedFiles))throw Error('工程设置格式无效，需要 version: 1 和 generatedFiles 对象。');
     const entries=Object.entries(value.generatedFiles);
     for(const [path,flag]of entries)if(typeof flag!=='boolean'||!path||path.startsWith('/')||path.includes('\\')||path.split('/').includes('..'))throw Error('生成文件标记无效：'+path);
-    this.protection=new Map(entries);
+    const order=value.packOrder??[];
+    if(!Array.isArray(order)||order.some(root=>typeof root!=='string'))throw Error('资源包顺序格式无效，需要路径数组。');
+    this.protection=new Map(entries);this.packOrder=[...order];
   }
   changes(files){
     const result=[];
