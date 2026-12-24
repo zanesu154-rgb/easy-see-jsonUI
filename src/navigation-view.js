@@ -1,7 +1,9 @@
-import {nodeContains,screenLabel} from './navigation.js';
+import {nodeContains,screenLabel,UNUSED,UNUSED_NOTE} from './navigation.js';
 export function interfaceTree(container,model,{file,selected,ns,openScreen,openRoute,selectControl}){
   for(const [category,screens]of model.groups){
-    const group=document.createElement('details');group.open=true;const summary=document.createElement('summary');summary.textContent=category;group.append(summary);
+    const group=document.createElement('details');const summary=document.createElement('summary');summary.textContent=category;group.open=true;
+    if(category===UNUSED){group.open=screens.some(screen=>screen.file===file&&selected?.path[0]===screen.node.path[0]);summary.textContent=category+'（'+screens.length+'）';summary.title=UNUSED_NOTE;}
+    group.append(summary);
     for(const screen of screens){
       const row=document.createElement('button');row.className='tree-item';row.dataset.screen=screen.id;
       row.textContent=screenLabel(screen);row.title=screen.file;row.onclick=()=>openScreen(screen);group.append(row);

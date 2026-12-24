@@ -13,7 +13,10 @@ export function screenLabel(screen){
   return (namespace||filename)+' · '+screen.node.name;
 }
 export const titleSample=form=>form.fields.find(f=>f.kind==='title')?.parts?.map(p=>p??'示例').join('')||form.title;
+export const UNUSED='未使用';
+export const UNUSED_NOTE='没有任何界面引用它们，游戏里打不开，可能已弃用。';
 export function interfaceCategory(screen){
+  if(screen.unused)return UNUSED;
   const name=screen.namespace+' '+screen.node.name+' '+screen.file;
   if(screen.namespace==='hud'||screen.insertions?.some(i=>/hud/.test(i.root)))return 'HUD';
   if(screen.namespace==='server_form')return '表单（server_form）';
@@ -77,7 +80,7 @@ export function navigationModel(files,project){
     const category=routes.some(route=>route.definition?.id===screen.id)?'表单（server_form）':interfaceCategory(screen);
     if(!groups.has(category))groups.set(category,[]);groups.get(category).push(screen);
   }
-  const priority=category=>{const index=['HUD','表单（server_form）','容器','聊天'].indexOf(category);return index<0?99:index;};
+  const priority=category=>{if(category===UNUSED)return 100;const index=['HUD','表单（server_form）','容器','聊天'].indexOf(category);return index<0?99:index;};
   const ordered=new Map([...groups].sort(([a],[b])=>priority(a)-priority(b)||a.localeCompare(b)));
   const result={groups:ordered,routes,screens:visibleScreens};models.set(project,result);return result;
 }
