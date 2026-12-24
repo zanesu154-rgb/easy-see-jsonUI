@@ -45,3 +45,18 @@ export function clipInsets(rect,clip){
 export function pointInRect(rect,x,y){
   return rect.width>0&&rect.height>0&&x>=rect.left&&x<rect.right&&y>=rect.top&&y<rect.bottom;
 }
+
+const DRAWN={image:obj=>!!obj.texture,label:obj=>!!obj.text,button:()=>true,toggle:()=>true,custom:()=>true,edit_box:()=>true};
+
+/**
+ * Order in which clicks go through the controls under the pointer, topmost first. Panels that draw nothing, and invisible
+ * layers as large as the screen, often lie on top of what a person means, so they come after everything that is drawn.
+ */
+export function pickOrder(ids,{runtime,rects,width,height}) {
+  const drawn=id=>{
+    const obj=runtime.get(id)||{},rect=rects.get(id);
+    if(obj.alpha===0||!DRAWN[obj.type]?.(obj))return false;
+    return obj.type==='image'||obj.type==='label'||!rect||rect.w<width||rect.h<height;
+  };
+  return [...ids.filter(drawn),...ids.filter(id=>!drawn(id))];
+}

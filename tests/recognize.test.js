@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {elementLabel,elementReader} from '../src/engine/roles.js';
 import {listPages,readPage,recognize} from '../src/engine/index.js';
 
 const encode=value=>new TextEncoder().encode(typeof value==='string'?value:JSON.stringify(value));
@@ -105,4 +106,20 @@ test('unreadable input is explained instead of thrown',()=>{
 test('the caller\'s files are not changed',()=>{
  const files=machine(),before=[...files.keys()];recognize(files,{vanilla:vanilla()});
  assert.deepEqual([...files.keys()],before);
+});
+
+test('a control inside a slot leads to the slot around it',()=>{
+ const take={type:'button',button_mappings:[{to_button_id:'button.container_take_all_place_all'}]};
+ const slot={id:'slot',name:'item@x.fuel_slot',obj:{type:'panel',collection_index:2},parent:{id:'page',name:'page',obj:{type:'panel'}}};
+ const list=[slot.parent,slot,{id:'icon',name:'icon',obj:{type:'custom',renderer:'inventory_item_renderer'},parent:slot},{id:'take',name:'take',obj:take,parent:slot},{id:'title',name:'title',obj:{type:'label'},parent:slot.parent}];
+ const reader=elementReader(list,new Map()),{node,element}=reader.around(list[3]);
+ assert.equal(node,slot);assert.equal(elementLabel(element),'燃料格');assert.equal(element.index,2);
+ assert.equal(reader.around(list[4]),null);
+});
+
+test('a frame with an index of its own is not taken for the slots inside it',()=>{
+ const page={id:'page',name:'page',obj:{type:'panel',collection_index:0}};
+ const button={id:'b',name:'chapter',obj:{type:'button',collection_index:4},parent:page},title={id:'t',name:'title',obj:{type:'label'},parent:page};
+ const reader=elementReader([page,button,title],new Map());
+ assert.equal(reader.around(button).element.index,4);assert.equal(reader.around(title),null);
 });

@@ -23,7 +23,8 @@ import {interfaceTree} from './navigation-view.js';
 import {editValue,sourceInput} from './source-edit.js';
 import {EditSession,isEditorFile} from './edit-session.js';
 import {lineChanges,decodeText} from './export-diff.js';
-import {presentScene,clipInsets,pointInRect} from './scene-presentation.js';
+import {presentScene,clipInsets,pointInRect,pickOrder} from './scene-presentation.js';
+import {elementReader,elementLabel} from './engine/roles.js';
 import {scrollViews,scrolledRects,scrollViewAt,clampScroll} from './scroll.js';
 import {PreviewFont} from './preview-font.js';
 import {collectionStats} from './collection-stats.js';
@@ -284,7 +285,21 @@ $('source').oninput=()=>{
 };
 // Headings shown above the first field of each group.
 const PROPERTY_GROUPS={type:'布局',text:'文字',color:'外观'};
-function properties(n){const source=sourcePath(n),raw=fileProtection().locked||!source?null:at(data().data,source);const resource=textureResource(files,current,runtimeNodes.get(n.id)?.texture??n.obj.texture);if(n.obj.texture!==undefined||runtimeNodes.get(n.id)?.texture!==undefined){const info=document.createElement('small');info.textContent=resource.path?'贴图来源：'+resource.source+' · '+resource.path:resource.message||'未设置贴图';$('properties').append(info);}const runtime=runtimeNodes.get(n.id);if(runtime?._collectionIndex!==undefined){const info=document.createElement('small');info.textContent='表单按钮序号：'+runtime._collectionIndex+'（从 0 开始）';$('properties').append(info);}if(runtime?._trace?.length){const trace=document.createElement('pre');trace.style.whiteSpace='pre-wrap';trace.textContent=runtime._trace.map(t=>t.expression+' → '+(t.error||JSON.stringify(t.value))).join('\n');$('properties').append(trace);}const origin=document.createElement('small');origin.textContent='实例文件：'+current+(n.name.includes('@')?' · 继承：'+n.name.split('@')[1]:'');$('properties').append(origin);const title=document.createElement('h3');title.textContent=n.name;$('properties').append(title);const tag=document.createElement('div');tag.className='tag';tag.textContent=n.obj.type||'未指定类型 / 继承控件';$('properties').append(tag);const note=document.createElement('small');note.textContent=raw?'显示继承和变量解析后的值；修改会写入当前实例覆盖值。保留原文件注释与格式。':(fileProtection().locked?'当前文件受保护：'+fileProtection().reason+'。请修改生成器。':'此子控件来自继承模板，当前只读。可通过下方按钮跳转定义。');if(!raw){const template=resolveProject(files,current).origins.get(n.id);if(template?.file)$('properties').append(button('打开定义文件',()=>{current=template.file;selection='';render()}));}$('properties').append(note);for(const key of ['type','size','offset','anchor_from','anchor_to','text','font_size','font_scale_factor','color','alpha','texture','visible','layer']){if(PROPERTY_GROUPS[key]){const heading=document.createElement('h4');heading.textContent=PROPERTY_GROUPS[key];$('properties').append(heading);}const label=document.createElement('label');label.textContent=key==='texture'?'贴图路径（texture）':key;const input=document.createElement('input');input.value=n.obj[key]===undefined?'':typeof n.obj[key]==='string'?n.obj[key]:JSON.stringify(n.obj[key]);input.placeholder=key==='texture'?'例如 textures/ui/my_button':key==='font_size'?'normal / small / large / 数字':'未设置';input.disabled=!raw;input.title=!raw?(fileProtection().locked?'只读：'+fileProtection().reason:'继承子控件：请在定义文件中修改'):'修改写入当前实例的覆盖值';input.onchange=()=>{let value=input.value;try{if(!value.trim()){editCurrent([...source,key],undefined);render();return}if(['size','offset','color'].includes(key)){value=JSON.parse(value);if(!Array.isArray(value)||value.length!==(key==='color'?3:2))throw Error('请输入正确长度的数组')}else if(key==='font_size'&&Object.hasOwn(FONT_SIZES,value)){}else if(['font_size','font_scale_factor','alpha','layer'].includes(key)){value=Number(value);if(!Number.isFinite(value))throw Error('请输入数字或有效字号名称');if(['font_size','font_scale_factor'].includes(key)&&(value<0||(key==='font_size'&&value===0)))throw Error('字号必须大于 0，缩放不能小于 0')}else if(key==='visible'){if(!['true','false'].includes(value))throw Error('请输入 true 或 false');value=value==='true'}editCurrent([...source,key],value);render()}catch(e){toast(e.message)}};label.append(input);$('properties').append(label)}}
+// What the selected control shows of the container. Built on the first selection after a change, not on every redraw.
+let containerElements={};
+function containerElement(n){
+  if(containerElements.runtime!==runtimeNodes)containerElements={runtime:runtimeNodes,reader:elementReader(sceneNodes,runtimeNodes)};
+  const found=containerElements.reader.around(n);if(!found)return;
+  const {node,element}=found,box=document.createElement('div'),name=document.createElement('strong'),place=document.createElement('span'),reason=document.createElement('small');
+  box.className='container-element';box.dataset.role=element.role||element.kind;
+  name.textContent=elementLabel(element);
+  place.textContent=(element.collection||'容器')+' 第 '+element.index+' 格（从 0 开始）';
+  reason.textContent=element.reason?'依据：'+element.reason:'';
+  box.append(name,place);if(element.reason)box.append(reason);
+  if(node!==n)box.append(button('选中整个'+(element.kind==='slot'?'格子':'控件'),()=>selectNode(node)));
+  $('properties').append(box);
+}
+function properties(n){const source=sourcePath(n),raw=fileProtection().locked||!source?null:at(data().data,source);const resource=textureResource(files,current,runtimeNodes.get(n.id)?.texture??n.obj.texture);if(n.obj.texture!==undefined||runtimeNodes.get(n.id)?.texture!==undefined){const info=document.createElement('small');info.textContent=resource.path?'贴图来源：'+resource.source+' · '+resource.path:resource.message||'未设置贴图';$('properties').append(info);}const runtime=runtimeNodes.get(n.id);if(runtime?._collectionIndex!==undefined){const info=document.createElement('small');info.textContent='表单按钮序号：'+runtime._collectionIndex+'（从 0 开始）';$('properties').append(info);}if(runtime?._trace?.length){const trace=document.createElement('pre');trace.style.whiteSpace='pre-wrap';trace.textContent=runtime._trace.map(t=>t.expression+' → '+(t.error||JSON.stringify(t.value))).join('\n');$('properties').append(trace);}const origin=document.createElement('small');origin.textContent='实例文件：'+current+(n.name.includes('@')?' · 继承：'+n.name.split('@')[1]:'');$('properties').append(origin);const title=document.createElement('h3');title.textContent=n.name;$('properties').append(title);const tag=document.createElement('div');tag.className='tag';tag.textContent=n.obj.type||'未指定类型 / 继承控件';$('properties').append(tag);containerElement(n);const note=document.createElement('small');note.textContent=raw?'显示继承和变量解析后的值；修改会写入当前实例覆盖值。保留原文件注释与格式。':(fileProtection().locked?'当前文件受保护：'+fileProtection().reason+'。请修改生成器。':'此子控件来自继承模板，当前只读。可通过下方按钮跳转定义。');if(!raw){const template=resolveProject(files,current).origins.get(n.id);if(template?.file)$('properties').append(button('打开定义文件',()=>{current=template.file;selection='';render()}));}$('properties').append(note);for(const key of ['type','size','offset','anchor_from','anchor_to','text','font_size','font_scale_factor','color','alpha','texture','visible','layer']){if(PROPERTY_GROUPS[key]){const heading=document.createElement('h4');heading.textContent=PROPERTY_GROUPS[key];$('properties').append(heading);}const label=document.createElement('label');label.textContent=key==='texture'?'贴图路径（texture）':key;const input=document.createElement('input');input.value=n.obj[key]===undefined?'':typeof n.obj[key]==='string'?n.obj[key]:JSON.stringify(n.obj[key]);input.placeholder=key==='texture'?'例如 textures/ui/my_button':key==='font_size'?'normal / small / large / 数字':'未设置';input.disabled=!raw;input.title=!raw?(fileProtection().locked?'只读：'+fileProtection().reason:'继承子控件：请在定义文件中修改'):'修改写入当前实例的覆盖值';input.onchange=()=>{let value=input.value;try{if(!value.trim()){editCurrent([...source,key],undefined);render();return}if(['size','offset','color'].includes(key)){value=JSON.parse(value);if(!Array.isArray(value)||value.length!==(key==='color'?3:2))throw Error('请输入正确长度的数组')}else if(key==='font_size'&&Object.hasOwn(FONT_SIZES,value)){}else if(['font_size','font_scale_factor','alpha','layer'].includes(key)){value=Number(value);if(!Number.isFinite(value))throw Error('请输入数字或有效字号名称');if(['font_size','font_scale_factor'].includes(key)&&(value<0||(key==='font_size'&&value===0)))throw Error('字号必须大于 0，缩放不能小于 0')}else if(key==='visible'){if(!['true','false'].includes(value))throw Error('请输入 true 或 false');value=value==='true'}editCurrent([...source,key],value);render()}catch(e){toast(e.message)}};label.append(input);$('properties').append(label)}}
 // What the viewer switched on each screen; a view state that is never written to the project.
 const toggleChoices=new Map();
 function screenToggles(){const key=current+'::'+JSON.parse(selection||'[]')[0];if(!toggleChoices.has(key))toggleChoices.set(key,new Map());return toggleChoices.get(key);}
@@ -321,6 +336,7 @@ function draw(ns,collectionWarnings=[]) {
     updateStats(presentation);
     if($('animationEnabled').checked&&sceneInfo?.elements===elements)playback.paint();
   };
+  const idsAt=event=>pickOrder(document.elementsFromPoint(event.clientX,event.clientY).filter(item=>item.classList.contains('control')&&item.parentElement===canvas&&!item.hidden).map(item=>item.dataset.node),{runtime:scene.runtime,rects:scene.rects,width:w,height:h});
   for(const n of ns) {
     const o=runtimeNodes.get(n.id),r=scene.rects.get(n.id);if(!r)continue;
     const signature=controlSignature(o,[current,n.name,n.parent?.id,r.w,r.h,mode,n.id===selection,$('buttonState').value,previewFont.family,$('stretchGlyphs').checked],value=>{const found=resource(value);return found.path?textureURL(found.path):found.status+found.message;});
@@ -360,8 +376,8 @@ function draw(ns,collectionWarnings=[]) {
     elements.set(n.id,el);
     el.style.pointerEvents=mode==='preview'?(['button','toggle'].includes(o.type)&&o.enabled!==false&&r.w>0&&r.h>0?'auto':'none'):'auto';
     el.onpointerdown=e=>{
-      const selectedElement=elements.get(selection),underPointer=document.elementsFromPoint(e.clientX,e.clientY);
-      const target=mode==='edit'&&selectedElement&&underPointer.includes(selectedElement)?ns.find(item=>item.id===selection):n;
+      const underPointer=mode==='edit'?idsAt(e):[],targetId=underPointer.includes(selection)?selection:underPointer[0];
+      const target=ns.find(item=>item.id===targetId)||n;
       startDrag(e,target,e.currentTarget,(dx,dy)=>{
         const rects=new Map(scene.rects);
         for(const child of ns)if(target.path.every((value,i)=>child.path[i]===value)){
@@ -374,8 +390,7 @@ function draw(ns,collectionWarnings=[]) {
       e.stopPropagation();if(el.dataset.dragged){delete el.dataset.dragged;return;}
       if(mode==='preview'&&o.type==='toggle'){if(o.enabled!==false){const [key,value]=scene.toggles.clicks.get(n.id);screenToggles().set(key,value);renderPicture();}return;}
       if(mode==='preview'){if(o.type==='button'&&o.enabled!==false&&r.w>0&&r.h>0&&(e.detail===0||pointInRect(el.getBoundingClientRect(),e.clientX,e.clientY)))activateControl(n,ns);return;}
-      const candidates=e.detail===0?[el]:document.elementsFromPoint(e.clientX,e.clientY).filter(item=>item.classList.contains('control')&&item.parentElement===canvas&&!item.hidden);
-      const ids=candidates.map(item=>item.dataset.node),same=lastPick&&Math.hypot(lastPick.x-e.clientX,lastPick.y-e.clientY)<3&&JSON.stringify(lastPick.ids)===JSON.stringify(ids);
+      const ids=e.detail===0?[n.id]:idsAt(e),same=lastPick&&Math.hypot(lastPick.x-e.clientX,lastPick.y-e.clientY)<3&&JSON.stringify(lastPick.ids)===JSON.stringify(ids);
       const index=same?(lastPick.index+1)%Math.max(1,ids.length):0;
       lastPick={x:e.clientX,y:e.clientY,ids,index};
       const picked=ns.find(item=>item.id===ids[index]);if(picked)selectNode(picked);

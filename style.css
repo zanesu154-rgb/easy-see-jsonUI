@@ -177,6 +177,7 @@ body[data-script-running=false] :is(#scriptAction,#triggerScriptAction,#scriptEv
 .inspector [role=tabpanel]{padding-top:8px}.inspector select{max-width:100%}.inspector input{overflow-wrap:anywhere}
 #properties{overflow-wrap:anywhere}#properties h3{margin:8px 0 6px;font-size:16px}#properties pre{font:12px/1.6 var(--mono)}
 #properties .tag{display:inline-block;margin-bottom:8px;padding:1px 9px;border-radius:99px;background:var(--accent-soft);color:var(--accent-ink);font-size:12px}
+#properties .container-element{display:grid;justify-items:start;gap:2px;margin:0 0 10px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;font-size:12px}#properties .container-element strong{font-size:14px}#properties .container-element span,#properties .container-element small{color:var(--ink-3)}#properties .container-element button{margin-top:6px}
 #properties h4{margin:16px 0 6px;padding-top:12px;border-top:1px solid var(--line);font-size:12px;color:var(--ink-3)}
 #properties label{display:grid;grid-template-columns:112px minmax(0,1fr);align-items:center;gap:8px;margin:4px 0;font-size:12px}#properties label input{margin:0}
 .inspector #sourceDetails[open]>summary,#bottomTools #playbackDetails[open]>summary{display:none}

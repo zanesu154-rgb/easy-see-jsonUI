@@ -1,6 +1,6 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {nodes} from '../src/core.js';import {layoutScene} from '../src/layout.js';
-import {presentScene,clipInsets,intersectRect,pointInRect} from '../src/scene-presentation.js';
+import {presentScene,clipInsets,intersectRect,pointInRect,pickOrder} from '../src/scene-presentation.js';
 const build=(data,states=new Map())=>{const ns=nodes(data),scene=layoutScene(ns,'["main"]',{width:640,height:360});return presentScene(ns,scene,states);};
 
 test('layers accumulate across parent branches, including negative and zero layers',()=>{
@@ -28,4 +28,11 @@ test('button hit boxes include top/left but exclude bottom/right and zero-size b
  assert.equal(pointInRect(rect,10,20),true);assert.equal(pointInRect(rect,35.9,45.9),true);
  assert.equal(pointInRect(rect,36,30),false);assert.equal(pointInRect(rect,20,46),false);assert.equal(pointInRect(rect,9.9,30),false);
  assert.equal(pointInRect({...rect,width:0},10,20),false);
+});
+
+test('a click reaches what is drawn before panels and screen-wide layers that draw nothing',()=>{
+ const full={x:0,y:0,w:640,h:360},small={x:10,y:10,w:18,h:18};
+ const runtime=new Map([['renderer',{type:'custom'}],['cover',{type:'panel'}],['ghost',{type:'image',texture:'a',alpha:0}],['slot',{type:'image',texture:'a'}],['back',{type:'image',texture:'b'}]]);
+ const rects=new Map([['renderer',full],['cover',small],['ghost',small],['slot',small],['back',full]]);
+ assert.deepEqual(pickOrder(['renderer','cover','ghost','slot','back'],{runtime,rects,width:640,height:360}),['slot','back','renderer','cover','ghost']);
 });
