@@ -78,3 +78,9 @@ test('native container info is folded without hiding custom bindings or errors',
  assert.ok(issues.some(i=>i.severity==='error'&&!i.category));
  const grouped=groupIssues([{message:'相同提示',severity:'info',category:'container-runtime'},{message:'相同提示',severity:'info'}]);assert.equal(grouped.length,2);
 });
+
+test('channel analysis is reused for the same screen and refreshed when files are added',()=>{
+ const obj={bindings:[{binding_name:'#title_text'},{source_property_name:"((#title_text - 'ab') = #title_text)",target_property_name:'#visible'},{source_property_name:"(('%.2s' * #title_text) = 'ab')",target_property_name:'#enabled'}]},files=new Map();
+ const first=inferChannels(obj,files);assert.equal(first.length,1);assert.equal(inferChannels(obj,files),first);
+ files.set('textures/x.png',new Uint8Array());const second=inferChannels(obj,files);assert.notEqual(second,first);assert.deepEqual(second,first);
+});

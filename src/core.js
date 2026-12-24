@@ -26,7 +26,7 @@ export function diagnose(data,paths=[],options={}){
     if(o.bindings!==undefined&&!(typeof o.bindings==='string'&&o.bindings.startsWith('$'))&&!Array.isArray(o.bindings))add('bindings 必须为数组。','error');
     if(Array.isArray(o.bindings))o.bindings.forEach((binding,index)=>{if(!record(binding))add('bindings 中的每一项必须为对象。','error',[...n.path,'bindings',index]);});
     if(o.modifications!==undefined&&!Array.isArray(o.modifications))add('modifications 必须为数组。','error');
-    if(o.texture&&typeof o.texture==='string'&&!o.texture.startsWith('$')&&!paths.some(p=>p.endsWith(o.texture)||p.endsWith(o.texture+'.png')))add(`贴图未在导入文件中找到：${o.texture}，可能需要原版资源。`);
+    if(!options.runtime&&o.texture&&typeof o.texture==='string'&&!o.texture.startsWith('$')&&!paths.some(p=>p.endsWith(o.texture)||p.endsWith(o.texture+'.png')))add(`贴图未在导入文件中找到：${o.texture}，可能需要原版资源。`);
   }
   return issues;
 }

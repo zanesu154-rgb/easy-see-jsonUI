@@ -22,6 +22,8 @@ export class PlayerStatePanel{
   if(key!==this.saveKey){this.saveKey=key;this.select.replaceChildren();const empty=node('option','临时玩家状态');empty.value='';this.select.append(empty);for(const save of list){const option=node('option',save.name);option.value=save.id;this.select.append(option);}}
   this.select.value=active||'';this.select.disabled=controller.busy;this.save.disabled=!entry||controller.busy;this.remove.disabled=!active||controller.busy;this.applyRaw.disabled=controller.busy;
   const status=controller.stateMessage||(!controller.running?'修改在本机保留，启动脚本后预览。':snapshot.action?.kind==='startup'?'触发动作后，这里会累计显示该动作与后续表单用到的状态。':snapshot.action?.label?'当前操作：'+snapshot.action.label:'');if(this.message.dataset.error!=='true')this.message.textContent=status;
+  // While playing this runs every tick. A panel nobody sees catches up when it opens or the script pauses.
+  if(controller.playing&&!this.container.offsetParent)return;
   this.renderFields();this.updateRaw();
  }
  updateRaw(force=false){const text=JSON.stringify(this.current().state,null,2);if(force||!this.dirtyRaw&&document.activeElement!==this.raw&&text!==this.lastRaw){this.raw.value=text;this.lastRaw=text;}}
