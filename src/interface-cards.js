@@ -81,14 +81,19 @@ export function interfaceCards(container,model,files,{simulation,presetFor,openS
         const name=document.createElement('strong');name.textContent=entry.label;
         const stats=document.createElement('small');stats.textContent='布局缩略图 · 正在计算…';
         card.append(canvas,name,stats);wall.append(card);card.onclick=()=>entry.route?openRoute(entry.route):openScreen(screen);
-        let sample=entry.route?presetFor(entry.route):{...simulation};
-        if(!entry.route)for(const trigger of screen.triggers||[]){
-          if(!/^[A-Z][A-Z0-9_]*:/.test(trigger.name))continue;
-          const key=trigger.fields.some(f=>/subtitle/.test(f))?'subtitle':trigger.fields.some(f=>/actionbar/.test(f))?'actionbar':trigger.fields.some(f=>/hud_title/.test(f))?'title':null;
-          if(key&&!sample[key])sample={...sample,[key]:trigger.name+'示例'};
-        }
-        const playerData=cardData?.(screen,entry.route,sample);if(playerData){card.dataset.playerState=playerData.status;const caption=document.createElement('span');caption.className='thumbnail-state';caption.textContent=playerData.caption||'当前玩家存档';card.append(caption);if(!playerData.simulation){stats.textContent=caption.textContent;continue;}sample=playerData.simulation||sample;}
-        const job={card,run:async()=>{try{const result=await thumbnail(canvas,files,screen,sample,entry.route,active);if(result){card.dataset.count=result.total;stats.textContent=`定义 ${result.total} · 问题 ${result.issues} 类`+(result.visible?'':' · 模拟数据未触发显示');
+        // Working out the sample page of a container resolves its whole screen, so cards do it when they are drawn.
+        const makeSample=()=>{
+          if(entry.route)return presetFor(entry.route);
+          let sample={...simulation};
+          for(const trigger of screen.triggers||[]){
+            if(!/^[A-Z][A-Z0-9_]*:/.test(trigger.name))continue;
+            const key=trigger.fields.some(f=>/subtitle/.test(f))?'subtitle':trigger.fields.some(f=>/actionbar/.test(f))?'actionbar':trigger.fields.some(f=>/hud_title/.test(f))?'title':null;
+            if(key&&!sample[key])sample={...sample,[key]:trigger.name+'示例'};
+          }
+          return sample;
+        };
+        const playerData=cardData?.(screen,entry.route,makeSample);let sample=null;if(playerData){card.dataset.playerState=playerData.status;const caption=document.createElement('span');caption.className='thumbnail-state';caption.textContent=playerData.caption||'当前玩家存档';card.append(caption);if(!playerData.simulation){stats.textContent=caption.textContent;continue;}sample=playerData.simulation;}
+        const job={card,run:async()=>{try{const result=await thumbnail(canvas,files,screen,sample??=makeSample(),entry.route,active);if(result){card.dataset.count=result.total;stats.textContent=`定义 ${result.total} · 问题 ${result.issues} 类`+(result.visible?'':' · 模拟数据未触发显示');
           // Draw this card once more when the textures it lacked have been read.
           if(result.pending.length&&loadTextures)loadTextures(result.pending).then(count=>{if(count&&active()){queue.push(job);drain();}});}}catch{stats.textContent='布局暂不可预览，点击查看定义与诊断';}}};
         jobs.push(job);

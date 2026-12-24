@@ -34,3 +34,8 @@ export function resolveScene(files,file,simulation={},rootName){
  const context=sceneContext(files,file,rootName,simulation);
  return remember(files,'resolved-scenes',JSON.stringify([file,rootName,context]),12,()=>expandDocument(files,file,{rootName,context}));
 }
+
+/** Only the root control of a scene, without its children: enough to see which content a title opens. */
+export function resolveSceneRoot(files,file,simulation,rootName){
+ return expandDocument(files,file,{rootName,context:sceneContext(files,file,rootName,simulation),shallow:true}).data[rootName];
+}
