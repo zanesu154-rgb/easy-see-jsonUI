@@ -1,3 +1,4 @@
+import {officialPaths,officialState} from './official-paths.js';
 import {expressionTree} from './expression.js';
 import {resolveScene} from './resolver.js';
 import {cached} from './cache.js';
@@ -148,7 +149,7 @@ export function containerPages(root,paths){
  const own=list.filter(page=>!page.names.every(name=>shared.has(name))&&!within(page));
  return (own.length?own:list).map(page=>{let items;return {id:page.id,title:pageTitle(page.obj),get items(){return items??=samplePage(page,list,root,paths);}};});
 }
-const texturePaths=files=>cached(files,'texture-names',()=>new Set([...files.keys()].flatMap(path=>/(?:^|\/)(textures\/.+)\.(?:png|jpe?g|tga)$/i.exec(path)?.[1]||[])));
+const texturePaths=files=>cached(files,'texture-names',()=>new Set([...files.keys(),...(officialState.active?officialPaths:[])].flatMap(path=>/(?:^|\/)(textures\/.+)\.(?:png|jpe?g|tga)$/i.exec(path)?.[1]||[])));
 export function routePages(files,route){
  if(route?.kind!=='container')return [];
  return cached(files,'container-pages:'+route.id,()=>containerPages(resolveScene(files,route.screen.file,{containerTitle:route.sample},route.screen.node.name).data[route.screen.node.name],texturePaths(files)));

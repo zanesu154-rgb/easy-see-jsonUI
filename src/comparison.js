@@ -5,6 +5,7 @@ import {layoutScene} from './layout.js';
 import {presentScene,clipInsets} from './scene-presentation.js';
 import {textureResource} from './resources.js';
 import {textureStyle} from './texture-style.js';
+import {showMissingTexture} from './missing-texture.js';
 import {fontMetrics} from './font.js';
 import {languageTexts} from './engine/language.js';
 import {paintGameText} from './text-layout.js';
@@ -15,7 +16,7 @@ export function outside(rect,width,height){return rect.w>0&&rect.h>0&&(rect.x<-.
 export class Comparison {
  constructor(container){this.container=container;this.views=[];this.urls=[];this.observers=[];}
  dispose(){this.observers.forEach(observer=>observer.disconnect());this.observers=[];this.urls.forEach(URL.revokeObjectURL);this.urls=[];this.views=[];this.container.replaceChildren();}
- render({files,file,rootName,simulation,form,font,stretch=false,event='',safe=5}){
+ render({files,file,rootName,simulation,form,font,stretch=false,event='',safe=5,loadTexture}){
   this.dispose();if(!rootName)return;
   for(const device of [{label:'电脑 1080p · GUI 3×',width:640,height:360,pocket:false},{label:'手机 1280×720 · GUI 最大 4×',width:320,height:180,pocket:true}]){
    const sim=comparisonSimulation(simulation,device.pocket),resolved=resolveScene(files,file,sim,rootName),instances=instantiateCollections(resolved.data,files,file,sim,form,{rootName,previewFactory:true}),ns=nodes(instances.data).filter(n=>n.path[0]===rootName);
@@ -37,8 +38,10 @@ export class Comparison {
      Object.assign(el.style,{display:'flex',alignItems:o.type==='label'?'flex-start':'center',justifyContent:'center'});if(o.type==='label')label.style.width='100%';
     }
     if(o.type==='button'&&!o.default_control&&!o.hover_control&&!o.pressed_control){el.style.background='#4d665c';el.style.border='2px solid #8caa9a';}
-    if(o.type==='image'&&o.texture){const path=resource(o.texture).path;if(path)Object.assign(el.style,textureStyle(files,path,o,r,imageURL(path)));else el.style.background='repeating-conic-gradient(#a34e9a 0% 25%,#25202b 0% 50%) 0/8px 8px';}
-    if(o._containerSlot){el.classList.add('container-slot');if(o._containerTexture){const sprite=document.createElement('div');sprite.className='slot-preview';const path=resource(o._containerTexture).path;if(path)sprite.style.backgroundImage=`url("${imageURL(path)}")`;else sprite.classList.add('missing-slot-texture');if(o._containerItem?.count>1){const count=document.createElement('span');count.textContent=o._containerItem.count;sprite.append(count);}el.append(sprite);}}
+    if(o.type==='image'&&o.texture){
+     const paint=()=>{const found=resource(o.texture),path=found.path;if(path)Object.assign(el.style,textureStyle(files,path,o,r,imageURL(path)));else showMissingTexture(el,found,{tile:8,retry:paint,load:loadTexture,refresh:()=>paths.delete(o.texture)});};paint();
+    }
+    if(o._containerSlot){el.classList.add('container-slot');if(o._containerTexture){const sprite=document.createElement('div');sprite.className='slot-preview';const paint=()=>{const found=resource(o._containerTexture),path=found.path;if(path)sprite.style.backgroundImage=`url("${imageURL(path)}")`;else showMissingTexture(sprite,found,{slot:true,retry:paint,load:loadTexture,refresh:()=>paths.delete(o._containerTexture)});};paint();if(o._containerItem?.count>1){const count=document.createElement('span');count.textContent=o._containerItem.count;sprite.append(count);}el.append(sprite);}}
     stage.append(el);elements.set(n.id,el);
    }
    const guide=document.createElement('div');guide.className='safe-area-guide';guide.style.inset=safe+'%';guide.title='安全区参考线 '+safe+'%';stage.append(guide);

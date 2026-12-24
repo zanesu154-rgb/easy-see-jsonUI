@@ -7,7 +7,7 @@ import {scriptHudScreen} from './script-output.js';
 import {ScriptControls,renderRuntimeForm} from './script-controls.js';
 import {sampleCatalog} from './state-samples.js';
 import {StateSampleControls} from './state-sample-controls.js';
-import {cached} from './cache.js';
+import {cached,forget} from './cache.js';
 import {routePages,applyPage,containerSimulation,packContent} from './container-samples.js';
 import {previewReadiness} from './preview-readiness.js';
 import {Playback} from './playback.js';
@@ -38,7 +38,10 @@ import {fontMetrics,FONT_SIZES} from './font.js';
 import {installButtonStates} from './button-states.js';
 import {formButtons,instantiateCollections} from './collections.js';
 import {officialCache} from './official-resources.js';
-import {removeShadowedVanilla,sweepOfficial} from './resource-overrides.js';
+import {OfficialTextures} from './official-textures.js';
+import {officialState} from './official-paths.js';
+import {showMissingTexture} from './missing-texture.js';
+import {projectResourcePaths,removeShadowedVanilla,resourcePath,sweepOfficial} from './resource-overrides.js';
 import {loadOfficial,OFFICIAL_REF} from './official-resources.js';
 import {isVanilla,installVanilla,textureResource} from './resources.js';
 import {desktopViewport,fitScale,sceneForForm,titleForScene} from './scene.js';
@@ -172,7 +175,7 @@ function updateProjectLabel(){
  label.textContent=projectName+(dependencyNames.length?' +'+dependencyNames.length+' 依赖':'');
  label.title=[projectName,...dependencyNames].join('\n');
 }
-function snapshot(){return {projectName,dependencyNames,files:new Map(files),current,selection,editing:editSession.snapshot(),presets:presets.text(),playerSaves:playerSaves.text()}}function restore(s){scriptRuntime.stop();projectName=s.projectName;dependencyNames=s.dependencyNames;updateProjectLabel();files=s.files;current=s.current;selection=s.selection;editSession.restore(s.editing);syncPackOrder();presets.load(s.presets);playerSaves.load(s.playerSaves||{version:1,saves:[]});invalidatePlayerPreviews();scriptRuntime.setFiles(files);render()}function record(){invalidate(files);history.push(snapshot());if(history.length>50)history.shift();future=[]}
+function snapshot(){return {projectName,dependencyNames,files:new Map(files),current,selection,editing:editSession.snapshot(),presets:presets.text(),playerSaves:playerSaves.text()}}function restore(s){scriptRuntime.stop();projectName=s.projectName;dependencyNames=s.dependencyNames;updateProjectLabel();files=sweepOfficial(s.files,officialStore).files;current=s.current;selection=s.selection;editSession.restore(s.editing);syncPackOrder();presets.load(s.presets);playerSaves.load(s.playerSaves||{version:1,saves:[]});invalidatePlayerPreviews();scriptRuntime.setFiles(files);render()}function record(){invalidate(files);history.push(snapshot());if(history.length>50)history.shift();future=[]}
 function data(){return parse(text(files.get(current)||new Uint8Array()))}
 function fileProtection(){return editSession.protected(current,files.get(current));}
 function assertWritable(){if(!files.has(current)||fileProtection().locked)throw Error('当前文件只读：'+(fileProtection().reason||'文件不存在')+'。请修改生成器或取消生成文件标记。');}
@@ -279,15 +282,18 @@ function draw(ns,collectionWarnings=[]) {
     }
     if(!o._missingDataPlaceholder&&o.type==='button'&&!o.default_control&&!o.hover_control&&!o.pressed_control){el.style.background='#4d665c';el.style.border='2px solid #8caa9a';}
     if(!o._missingDataPlaceholder&&o.type==='image'&&typeof o.texture==='string'&&o.texture) {
-      const path=resource(o.texture).path;
-      if(path){const url=URL.createObjectURL(new Blob([files.get(path)],{type:/\.jpe?g$/i.test(path)?'image/jpeg':'image/png'}));urls.push(url);Object.assign(el.style,textureStyle(files,path,o,r,url));}
-      else{el.title=resource(o.texture).message||'贴图缺失';el.style.background='repeating-conic-gradient(#a34e9a 0% 25%,#25202b 0% 50%) 0/16px 16px';}
+      const paint=()=>{const found=resource(o.texture),path=found.path;
+        if(path){const url=URL.createObjectURL(new Blob([files.get(path)],{type:/\.jpe?g$/i.test(path)?'image/jpeg':'image/png'}));urls.push(url);Object.assign(el.style,textureStyle(files,path,o,r,url));}
+        else showMissingTexture(el,found,{load:loadTextures,retry:paint,refresh:()=>textureCache.delete(o.texture)});
+      };paint();
     }
     if(o._containerSlot){
       el.classList.add('container-slot');el.dataset.containerIndex=o._containerIndex;
-      if(o._containerTexture){const path=resource(o._containerTexture).path;const preview=document.createElement('div');preview.className='slot-preview';
-       if(path){const url=URL.createObjectURL(new Blob([files.get(path)]));urls.push(url);preview.style.backgroundImage=`url("${url}")`;}
-       else preview.classList.add('missing-slot-texture');
+      if(o._containerTexture){const preview=document.createElement('div');preview.className='slot-preview';
+       const paint=()=>{const found=resource(o._containerTexture),path=found.path;
+        if(path){const url=URL.createObjectURL(new Blob([files.get(path)]));urls.push(url);preview.style.backgroundImage=`url("${url}")`;}
+        else showMissingTexture(preview,found,{slot:true,load:loadTextures,retry:paint,refresh:()=>textureCache.delete(o._containerTexture)});
+       };paint();
        if(o._containerItem?.count>1){const count=document.createElement('span');count.textContent=o._containerItem.count;preview.append(count);}el.append(preview);
       }
     }
@@ -458,12 +464,12 @@ function renderHome(){
   $('properties').replaceChildren();$('properties').textContent='选择一个界面查看属性。';
   $('screenName').textContent='界面总览 · 布局缩略图';
   const navigation=model();if(homeModel===navigation)return;homeModel=navigation;
-  interfaceCards(home,navigation,files,{simulation,presetFor:routeSimulation,openScreen,openRoute,cardData:playerCardData});
+  interfaceCards(home,navigation,files,{simulation,presetFor:routeSimulation,openScreen,openRoute,cardData:playerCardData,loadTextures});
 }
 
 function renderViewNavigation(){
  if(shell.mode!=='view'){sidebarModel=null;return;}
- const navigation=model();if(sidebarModel!==navigation){sidebarModel=navigation;interfaceCards(shell.viewScreens,navigation,files,{simulation,presetFor:routeSimulation,openScreen,openRoute,compact:true,lazy:true,cardData:playerCardData});}
+ const navigation=model();if(sidebarModel!==navigation){sidebarModel=navigation;interfaceCards(shell.viewScreens,navigation,files,{simulation,presetFor:routeSimulation,openScreen,openRoute,compact:true,lazy:true,cardData:playerCardData,loadTextures});}
  const selected=sceneNodes.find(node=>node.id===selection),route=navigation.routes.find(item=>item.kind==='container'&&item.screen.file===current&&item.node.path[0]===selected?.path[0]&&item.sample===(simulation.containerTitle??'普通箱子'))||routeForSelection(navigation,current,selected)||routeForTitle(navigation,simulation.formTitle),root=selected?.path[0];
  const screen=[...navigation.groups.values()].flat().find(screen=>screen.file===current&&screen.node.path[0]===root);
  shell.highlight(screen?.id,route?.screen.file===current?route.id:null);
@@ -542,7 +548,7 @@ $('exportPresets').onclick=()=>download(new Blob([presets.text()],{type:'applica
 $('exportWorkspace').onclick=async()=>{try{if(!globalThis.JSZip)throw Error('压缩包组件未加载');const zip=new JSZip();for(const [path,bytes]of files)if(!isVanilla(path)&&!isEditorFile(path))zip.file(path,bytes);zip.file('.easysee/project.json',editSession.settings());zip.file('.easysee/presets.json',presets.text());zip.file('.easysee/saves.json',playerSaves.text());download(await zip.generateAsync({type:'blob'}),'easy-see-project.zip');}catch(error){toast(error.message);}};
 $('demo').onclick=()=>{scriptRuntime.stop();activeForm=null;record();presets.clear();playerSaves.clear();invalidatePlayerPreviews();sourceDrafts.clear();files=new Map([['Example_RP/ui/demo.json',bytes(JSON.stringify({namespace:'easy_see',main:{type:'panel',size:[440,260],controls:[{title:{type:'label',text:'你的界面，从这里开始',size:[320,36],offset:[0,-70],font_size:22,color:[.65,.92,.77]}},{subtitle:{type:'label',text:'切换到「改」，选择控件调整参数',size:[320,24],offset:[0,-20],color:[.65,.7,.8]}},{start:{type:'button',text:'开始冒险',size:[180,40],offset:[0,55]}}]}} ,null,2))]]);editSession.acceptImport(files,{replace:true});current='Example_RP/ui/demo.json';selection='';sidebarModel=null;projectName='示例项目';dependencyNames=[];updateProjectLabel();scriptRuntime.setFiles(files,{reset:true});render()};$('demo').click();
 
-function showForm(form,preserve=false){homeVisible=false;const navigation=navigationModel(files,screens(files)),route=routeForTitle(navigation,titleSample(form)),saved=route&&routePreset(route);if(!preserve&&saved)simulation=structuredClone(saved);activeForm=form;const project=screens(files),matches=project.entries.filter(s=>s.links.some(f=>f.id===form.id));const target=sceneForForm(project.entries,form);if(!preserve&&!saved){const titleField=form.fields.find(f=>f.kind==='title'),prefix=titleField?.parts?.slice(0,titleField.parts.indexOf(null)).join('');const keep=form.titlePattern&&prefix&&simulation.formTitle?.startsWith(prefix);simulation={...simulation,formTitle:keep?simulation.formTitle:titleSample(form),formBody:keep?simulation.formBody||'':fieldSample(form.fields.find(f=>f.kind==='body')),formButtons:keep?formButtons(simulation,form):formButtons({},form)}};syncSimulation();if(target){current=target.file;selection=route?.screen.id===target.id?route.node.id:target.node.id;expanded.add(target.id);render();$('screenName').textContent=(form.displayTitle||stripFormatting(form.title))+' · 自定义表单';if($('canvas').querySelectorAll('.control').length>1)return;toast('该布局缺少可渲染的模板，暂显示标准表单。');}render();$('canvas').replaceChildren();$('screenName').textContent=form.title+' · '+(matches.length>1?'多个布局候选，暂用标准表单':'标准表单模拟');const box=document.createElement('div');box.className='form-simulation';const title=document.createElement('h2');paintText(title,simulation.formTitle??form.title);box.append(title);const previewFields=[{kind:'body',text:simulation.formBody||''},...formButtons(simulation,form).map(v=>({...v,kind:'button'}))];for(const field of previewFields){if(field.kind==='title')continue;const el=field.kind==='button'?button('',()=>{if(mode==='preview'){ $('clickResult').textContent='点击：button.form_button_click · 序号：'+field.index;followButton(form,field.index)}else inspectScript(form,field)}):document.createElement('p');if(field.texture){const path=texturePath(files,form.file,field.texture);if(path){const img=document.createElement('img'),url=URL.createObjectURL(new Blob([files.get(path)],{type:'image/png'}));urls.push(url);img.src=url;img.alt='';el.append(img)}}const label=document.createElement('span');paintText(label,field.dynamic?'[动态内容]':field.text);el.append(label);box.append(el)}$('canvas').append(box);const buttons=box.querySelectorAll('button').length;$('collectionStats').textContent=`按钮数据 ${formButtons(simulation,form).length} 项 · 标准表单按钮 ${buttons} 个`;$('controlStats').textContent='标准表单模拟（未使用 JSON UI 集合布局）';inspectScript(form);}
+function showForm(form,preserve=false){homeVisible=false;const navigation=navigationModel(files,screens(files)),route=routeForTitle(navigation,titleSample(form)),saved=route&&routePreset(route);if(!preserve&&saved)simulation=structuredClone(saved);activeForm=form;const project=screens(files),matches=project.entries.filter(s=>s.links.some(f=>f.id===form.id));const target=sceneForForm(project.entries,form);if(!preserve&&!saved){const titleField=form.fields.find(f=>f.kind==='title'),prefix=titleField?.parts?.slice(0,titleField.parts.indexOf(null)).join('');const keep=form.titlePattern&&prefix&&simulation.formTitle?.startsWith(prefix);simulation={...simulation,formTitle:keep?simulation.formTitle:titleSample(form),formBody:keep?simulation.formBody||'':fieldSample(form.fields.find(f=>f.kind==='body')),formButtons:keep?formButtons(simulation,form):formButtons({},form)}};syncSimulation();if(target){current=target.file;selection=route?.screen.id===target.id?route.node.id:target.node.id;expanded.add(target.id);render();$('screenName').textContent=(form.displayTitle||stripFormatting(form.title))+' · 自定义表单';if($('canvas').querySelectorAll('.control').length>1)return;toast('该布局缺少可渲染的模板，暂显示标准表单。');}render();$('canvas').replaceChildren();$('screenName').textContent=form.title+' · '+(matches.length>1?'多个布局候选，暂用标准表单':'标准表单模拟');const box=document.createElement('div');box.className='form-simulation';const title=document.createElement('h2');paintText(title,simulation.formTitle??form.title);box.append(title);const previewFields=[{kind:'body',text:simulation.formBody||''},...formButtons(simulation,form).map(v=>({...v,kind:'button'}))];for(const field of previewFields){if(field.kind==='title')continue;const el=field.kind==='button'?button('',()=>{if(mode==='preview'){ $('clickResult').textContent='点击：button.form_button_click · 序号：'+field.index;followButton(form,field.index)}else inspectScript(form,field)}):document.createElement('p');if(field.texture){const show=()=>{const found=textureResource(files,form.file,field.texture);if(found.path){const img=document.createElement('img'),url=URL.createObjectURL(new Blob([files.get(found.path)],{type:'image/png'}));urls.push(url);img.src=url;img.alt='';el.prepend(img)}else if(found.pending)loadTextures([found.official]).then(count=>{if(count&&el.isConnected)show()})};show()}const label=document.createElement('span');paintText(label,field.dynamic?'[动态内容]':field.text);el.append(label);box.append(el)}$('canvas').append(box);const buttons=box.querySelectorAll('button').length;$('collectionStats').textContent=`按钮数据 ${formButtons(simulation,form).length} 项 · 标准表单按钮 ${buttons} 个`;$('controlStats').textContent='标准表单模拟（未使用 JSON UI 集合布局）';inspectScript(form);}
 function inspectScript(form,field){$('properties').replaceChildren();const h=document.createElement('h3');h.textContent=stripFormatting(field?field.text:form.title);const note=document.createElement('small');note.textContent='脚本：'+form.file+':'+form.line+'。'+(form.items.length?'候选触发物品：'+form.items.join('、'):'未识别到确定的物品触发入口。')+' 标准脚本表单字段暂只读；动态逻辑不执行。';$('properties').append(h,note);}
 function followButton(form,index){const jump=form.jumps.find(j=>j.index===index),target=jump&&screens(files).forms.find(f=>f.id===jump.target);if(target)showForm(target);else toast('该按钮的跳转无法静态确定，未执行游戏脚本。');}
 function activateControl(n,ns){let b=n;while(b&&b.obj.type!=='button')b=b.parent;if(!b)return;const item=runtimeNodes.get(b.id);if(item?._containerIndex!==undefined){$('clickResult').textContent='容器格子序号：'+item._containerIndex+' · '+(item._containerItem?.name||'空格');return;}if(scriptRuntime.running&&runtimeForm&&[b.obj.$pressed_button_name,...(b.obj.button_mappings||[]).map(m=>m.to_button_id)].some(id=>['button.menu_exit','button.menu_cancel','button.close'].includes(id))){scriptRuntime.respond({canceled:true});return;}const index=item?._collectionIndex;const buttonId=b.obj.button_mappings?.find(m=>m.from_button_id==='button.menu_select')?.to_button_id||'button.form_button_click';$('clickResult').textContent='点击：'+buttonId+' · 序号：'+(index??'未绑定集合');if(index===undefined){toast('该按钮没有可确定的集合序号。');return}if(scriptRuntime.running&&runtimeForm&&simulation.formTitle===runtimeForm.title){scriptRuntime.respond({selection:index});return;}if(activeForm)followButton(activeForm,index);else toast('已记录按钮序号；当前没有关联脚本跳转。');}
@@ -579,14 +585,55 @@ function canvasScale(w,h){return ['fit','focus'].includes($('zoom').value)?fitSc
 function refreshScene(){if(activeForm)showForm(activeForm,true);else render()}
 new ResizeObserver(()=>{const canvas=$('canvas'),w=parseFloat(canvas.style.width),h=parseFloat(canvas.style.height);if(!w||!h||$('zoom').value!=='fit')return;const scale=canvasScale(w,h);canvas.style.transform='scale('+scale+')';canvas.dataset.scale=scale;$('stage').style.width=w*scale+'px';$('stage').style.height=h*scale+'px'}).observe($('viewport'));
 
-$('vanilla').onclick=()=>syncOfficial();$('showOriginal').onchange=render;$('vanillaFolder').onclick=()=>$('vanillaDirectory').click();
+$('vanilla').onclick=()=>{officialRetries=0;syncOfficial({complete:true})};$('showOriginal').onchange=render;$('vanillaFolder').onclick=()=>$('vanillaDirectory').click();
 async function loadVanilla(list){try{const archive=new Map();for(const f of list){if(f.webkitRelativePath){archive.set(f.webkitRelativePath,new Uint8Array(await f.arrayBuffer()))}else{if(!globalThis.JSZip)throw Error('压缩包组件未加载');await unpack(await JSZip.loadAsync(f),'',archive)}}const installed=installVanilla(files,archive);record();files=removeShadowedVanilla(installed.files);refreshScene();$('vanillaStatus').textContent='原版资源：'+installed.count+' 个文件（'+list[0].name+'）';toast('原版资源已加载，仅用于预览，不包含在导出中。')}catch(e){toast('原版资源导入失败：'+e.message)}}
 $('vanillaFiles').onchange=e=>{if(e.target.files.length)loadVanilla([...e.target.files]);e.target.value=''};$('vanillaDirectory').onchange=e=>loadVanilla([...e.target.files]);
 
 // Each round is capped; keep going until everything the project uses is loaded.
 const OFFICIAL_ROUNDS=12;
-let officialBusy=false,officialAgain=false,officialRound=0;
-async function syncOfficial(){if(officialBusy){officialAgain=true;return}officialBusy=true;$('vanilla').disabled=true;$('vanillaStatus').textContent='正在获取官方预览资源…';const project=files;try{const result=await loadOfficial(project,{simulation,extraTextures:[...runtimeNodes.values()].flatMap(o=>[o.texture,o._containerTexture]),progress:p=>{if(files===project)$('vanillaStatus').textContent='官方资源加载中：'+p.done+' 项'}});if(files!==project)return;const swept=sweepOfficial(files,result.resources);invalidate(files);files=swept.files;const available=screens(files).entries;if(!(files.has(current)&&Object.hasOwn(resolveProject(files,current).data||{},JSON.parse(selection||'[]')[0]))&&available.length){current=available[0].file;selection=available[0].node.id}refreshScene();const more=result.limited&&result.resources.size>0&&++officialRound<OFFICIAL_ROUNDS;if(more)officialAgain=true;else officialRound=0;$('vanillaStatus').textContent='官方预览资源：'+result.resources.size+' 项 · 缓存命中 '+result.cached+' · 新下载 '+result.downloaded+' · 跳过已有 '+result.skipped.length+' 项 · '+OFFICIAL_REF.slice(0,7)+(result.failed.length?' · '+result.failed.length+' 项失败':'')+(more?' · 正在继续补齐':result.limited?' · 达到下载上限，可再次补齐':'');refreshCacheStatus();if(!more)toast('已补齐可获取的官方资源；完整游戏渲染仍取决于版本和功能支持。')}catch(e){if(files===project){$('vanillaStatus').textContent='官方资源加载失败，可重试或手动导入';toast(e.message)}}finally{officialBusy=false;$('vanilla').disabled=false;if(officialAgain){officialAgain=false;queueMicrotask(()=>syncOfficial())}}}
+// Definitions are read together because layout needs them; textures are read one by one as views ask for them.
+const RETRY_DELAYS=[4000,20000,60000];
+let officialBusy=false,officialAgain=null,officialRetries=0,officialTimer;
+const officialStore=new Map();
+officialState.active=true;
+const officialTextures=new OfficialTextures({
+  // Drawn controls repaint themselves, so a texture never forces a new layout or replaces the inputs being edited.
+  onLoad:loaded=>{const own=projectResourcePaths(files);for(const [path,bytes]of loaded){officialStore.set(path,bytes);if(!files.has(path)&&!own.has(resourcePath(path)))files.set(path,bytes);}},
+  onIdle:({loaded,failed})=>{
+    if(loaded){forget(files,key=>/^(sample-|state-samples|save-card)/.test(key));refreshCacheStatus();}
+    if(failed){if(!editingText())refreshScene();if(!officialBusy){$('vanillaStatus').textContent=officialState.failed.size+' 张原版贴图没有读取成功，联网后会自动重试';retryOfficial();}}
+  },
+});
+function loadTextures(paths,options){return officialTextures.load(paths,options);}
+function editingText(){return Boolean(document.activeElement?.closest('input:not([type=checkbox]),textarea,[contenteditable]'));}
+function retryOfficial(){if(officialRetries>=RETRY_DELAYS.length)return;clearTimeout(officialTimer);officialTimer=setTimeout(()=>syncOfficial(),RETRY_DELAYS[officialRetries++]);}
+window.addEventListener('online',()=>{officialRetries=0;if(files.size&&(officialState.failed.size||officialFailed))syncOfficial();});
+let officialFailed=0;
+async function syncOfficial({complete=false}={}){
+  if(officialBusy){officialAgain={complete:complete||Boolean(officialAgain?.complete)};return;}
+  officialBusy=true;clearTimeout(officialTimer);$('vanilla').disabled=true;$('vanillaStatus').textContent='正在读取官方界面定义…';
+  const failedBefore=officialTextures.retry();
+  try{
+    const result=await loadOfficial(files,{simulation,limit:2000,definitionsOnly:true,vanillaTextures:complete,progress:p=>{$('vanillaStatus').textContent='正在读取官方界面定义：'+p.done+' 项';}});
+    officialFailed=result.failed.length;
+    // The project may have been edited or replaced meanwhile. Official files fit any project, so never drop them.
+    for(const [path,bytes]of result.resources)officialStore.set(path,bytes);
+    if(result.resources.size){
+      invalidate(files);files=sweepOfficial(files,result.resources).files;
+      const available=screens(files).entries;
+      if(!(files.has(current)&&Object.hasOwn(resolveProject(files,current).data||{},JSON.parse(selection||'[]')[0]))&&available.length){current=available[0].file;selection=available[0].node.id;}
+    }
+    if(result.resources.size||failedBefore.length)refreshScene();
+    $('vanillaStatus').textContent='正在读取原版贴图…';
+    const wanted=[...new Set([...result.textures,...failedBefore])],ready=await loadTextures(wanted,{background:true});
+    const failed=result.failed.length+officialState.failed.size;
+    $('vanillaStatus').textContent='官方预览资源：界面定义 '+[...files.keys()].filter(path=>path.startsWith('__vanilla__/ui/')).length+' 项 · 贴图 '+ready+'/'+wanted.length+' · 其余贴图显示时读取 · '+OFFICIAL_REF.slice(0,7)+(failed?' · '+failed+' 项失败，联网后会自动重试':'');
+    refreshCacheStatus();
+    if(failed){retryOfficial();toast('有 '+failed+' 项原版资源没有读取成功。请检查网络，或手动导入原版资源包。');}
+    else{officialRetries=0;if(complete)toast('已补齐可获取的官方资源；完整游戏渲染仍取决于版本和功能支持。');}
+  }catch(e){$('vanillaStatus').textContent='官方资源加载失败，可重试或手动导入';toast(e.message);}
+  finally{officialBusy=false;$('vanilla').disabled=false;if(officialAgain){const options=officialAgain;officialAgain=null;queueMicrotask(()=>syncOfficial(options));}}
+}
 
 $('importSimulation').onclick=()=>$('simulationFile').click();
 $('simulationFile').onchange=async event=>{
@@ -618,7 +665,7 @@ function renderStageFour(){
  const root=sceneInfo.ns.find(n=>n.id===selection)?.path[0]||JSON.parse(selection||'[]')[0];
  playback.setScene(files,current,sceneInfo,current+'::'+root);
  if($('dualPreview').checked&&!homeVisible){
-  comparison.render({files,file:current,rootName:root,simulation,form:activeForm,font:previewFont,stretch:$('stretchGlyphs').checked,event:$('animationEvent').value,safe:Number($('safeArea').value)});
+  comparison.render({files,file:current,rootName:root,simulation,form:activeForm,font:previewFont,stretch:$('stretchGlyphs').checked,event:$('animationEvent').value,safe:Number($('safeArea').value),loadTexture:loadTextures});
   comparison.frame(playback.time,$('animationEnabled').checked);
  }else comparison.dispose();
  $('comparison').hidden=homeVisible||!$('dualPreview').checked;$('viewport').hidden=homeVisible||$('dualPreview').checked;
