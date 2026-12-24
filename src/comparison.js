@@ -37,7 +37,6 @@ export class Comparison {
      const label=document.createElement('div');label.className='control-text';paintGameText(label,o,scene.textLayouts.get(n.id),{family:font.family,bitmap:font.bitmap,stretch});el.append(label);
      Object.assign(el.style,{display:'flex',alignItems:o.type==='label'?'flex-start':'center',justifyContent:'center'});if(o.type==='label')label.style.width='100%';
     }
-    if(o.type==='button'&&!o.default_control&&!o.hover_control&&!o.pressed_control){el.style.background='#4d665c';el.style.border='2px solid #8caa9a';}
     if(o.type==='image'&&o.texture){
      const paint=()=>{const found=resource(o.texture),path=found.path;if(path)Object.assign(el.style,textureStyle(files,path,o,r,imageURL(path)));else showMissingTexture(el,found,{tile:8,retry:paint,load:loadTexture,refresh:()=>paths.delete(o.texture)});};paint();
     }

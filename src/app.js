@@ -280,7 +280,7 @@ function draw(ns,collectionWarnings=[]) {
       label.style.textAlign=o.text_alignment||(o.type==='label'?'left':'center');
       if(o.type==='label'){label.style.width='100%';el.style.alignItems='flex-start';}
     }
-    if(!o._missingDataPlaceholder&&o.type==='button'&&!o.default_control&&!o.hover_control&&!o.pressed_control){el.style.background='#4d665c';el.style.border='2px solid #8caa9a';}
+    if(!o._missingDataPlaceholder&&o.type==='button'&&!o.default_control&&!o.hover_control&&!o.pressed_control&&mode!=='preview'){el.style.outline='1px dashed #8caa9a80';el.style.outlineOffset='-1px';}
     if(!o._missingDataPlaceholder&&o.type==='image'&&typeof o.texture==='string'&&o.texture) {
       const paint=()=>{const found=resource(o.texture),path=found.path;
         if(path){const url=URL.createObjectURL(new Blob([files.get(path)],{type:/\.jpe?g$/i.test(path)?'image/jpeg':'image/png'}));urls.push(url);Object.assign(el.style,textureStyle(files,path,o,r,url));}
