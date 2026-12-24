@@ -14,7 +14,7 @@ import {resolveScene} from '../resolver.js';
 import {isVanilla,textureResource,VANILLA} from '../resources.js';
 import {presentScene} from '../scene-presentation.js';
 import {languageTexts,localize} from './language.js';
-import {elementKind,elementRole} from './roles.js';
+import {elementReader} from './roles.js';
 
 const SCREEN={width:640,height:360};
 const text=bytes=>new TextDecoder().decode(bytes);
@@ -45,7 +45,6 @@ export function listPages(files,{vanilla}={}){
 }
 
 const box=rect=>rect&&{x:rect.x,y:rect.y,width:rect.w,height:rect.h};
-const names=node=>{const list=[];for(let at=node;at;at=at.parent)list.push(at.name);return list;};
 
 function sharedParent(list){
  const chains=list.map(node=>{const chain=[];for(let at=node.parent;at;at=at.parent)chain.unshift(at);return chain;});
@@ -82,7 +81,7 @@ export function readPage(files,page,{vanilla,screen=SCREEN}={}){
  };
  const sourceOf=node=>{const {file:from,path}=origin(node);return path?{file:from,path}:{file:from};};
 
- const children=new Map();for(const node of list)if(node.parent){const id=node.parent.id;children.has(id)?children.get(id).push(node):children.set(id,[node]);}
+ const reader=elementReader(list,scene.runtime);
  const controls=[],unsupported=new Map();
  const unsupport=(code,name,message)=>{const key=code+' '+name,known=unsupported.get(key);if(known)known.count++;else unsupported.set(key,{code,name,count:1,message});};
  for(const node of list){
@@ -97,18 +96,14 @@ export function readPage(files,page,{vanilla,screen=SCREEN}={}){
    control.renderer=String(obj.renderer||'');
    unsupport('renderer',control.renderer,'由游戏绘制，这里只有位置：'+(control.renderer||'未写明的渲染器'));
   }
-  if(obj.type==='factory'&&!children.has(node.id))unsupport('factory',control.name,'内容由游戏在运行时生成：'+control.name);
+  if(obj.type==='factory'&&!reader.children(node).length)unsupport('factory',control.name,'内容由游戏在运行时生成：'+control.name);
   controls.push(control);
  }
 
- const inside=node=>[node,...(children.get(node.id)||[]).flatMap(inside)];
  const elements=[],owners=[],visit=node=>{
-  const index=scene.runtime.get(node.id)?._containerIndex??node.obj.collection_index;
-  const parts=Number.isInteger(index)?inside(node):[],objects=parts.map(part=>scene.runtime.get(part.id)||part.obj),kind=elementKind(objects);
-  if(!kind){for(const child of children.get(node.id)||[])visit(child);return;}
-  const collection=scene.runtime.get(node.id)?._context?._collectionName||null;
-  const pictures=objects.filter(obj=>obj.type==='image'&&typeof obj.texture==='string').map(obj=>obj.texture);
-  const element={id:node.id,name:node.name.split('@')[0],kind,...elementRole(kind,{collection:collection||'',names:names(node),textures:pictures}),collection,index,visible:visible(node),rect:box(scene.rects.get(node.id))||null,source:sourceOf(node)};
+  const found=reader.describe(node);
+  if(!found){for(const child of reader.children(node))visit(child);return;}
+  const element={id:node.id,...found,visible:visible(node),rect:box(scene.rects.get(node.id))||null,source:sourceOf(node)};
   if(!element.rect)element.unplaced='所在的页签或面板默认关闭，没有参与排版';
   elements.push(element);if(element.visible)owners.push(node);
  };
