@@ -331,7 +331,7 @@ function draw(ns,collectionWarnings=[]) {
       if(o.clips_children===true)el.style.overflow='hidden';
       if(Array.isArray(o.color))el.style.color=`rgb(${o.color.slice(0,3).map(c=>Math.round(c*255)).join(',')})`;
       if(!o._missingDataPlaceholder&&(o.type==='label'||o.type==='button')) {
-        const label=document.createElement('div');label.className='control-text';paintGameText(label,o,scene.textLayouts.get(n.id),{family:previewFont.family,bitmap:previewFont.bitmap,stretch:$('stretchGlyphs').checked});el.append(label);
+        const label=document.createElement('div');label.className='control-text';paintGameText(label,o,scene.textLayouts.get(n.id),{family:previewFont.family,bitmap:previewFont.bitmap,stretch:$('stretchGlyphs').checked&&!previewFont.natural});el.append(label);
         Object.assign(el.style,{display:'flex',alignItems:'center',justifyContent:'center'});
         label.style.textAlign=o.text_alignment||(o.type==='label'?'left':'center');
         if(o.type==='label'){label.style.width='100%';el.style.alignItems='flex-start';}
@@ -768,7 +768,8 @@ $('simulationFile').onchange=async event=>{
 
 
 $('importFont').onclick=()=>$('fontFile').click();
-$('resetFont').onclick=()=>{previewFont.reset();$('fontStatus').textContent='预览字体：游戏字宽近似';refreshScene();};
+async function useGameFont(){try{$('fontStatus').textContent=await previewFont.builtin();refreshScene();}catch{$('fontStatus').textContent='预览字体：内置字体未能加载，暂用系统字体';}}
+$('resetFont').onclick=useGameFont;useGameFont();
 $('fontFile').onchange=async event=>{
   const file=event.target.files[0];if(!file)return;
   try{$('fontStatus').textContent=await previewFont.load(file);refreshScene();toast('已加载本地预览字体，不会写入资源包。');}
@@ -789,7 +790,7 @@ function renderStageFour(){
 }
 $('dualPreview').onchange=()=>{hideHome();renderStageFour();};$('safeArea').oninput=renderStageFour;
 $('stretchGlyphs').onchange=refreshScene;
-$('pixelFont').onclick=async()=>{try{$('fontStatus').textContent=await previewFont.builtin();refreshScene();}catch(error){toast(error.message);}};
+$('pixelFont').onclick=useGameFont;
 $('packFont').onclick=async()=>{try{$('fontStatus').textContent=await previewFont.fromProject(files,current);refreshScene();}catch(error){toast(error.message);}};
 async function refreshCacheStatus(){const stats=await officialCache.inspect();$('cacheStatus').textContent=stats.available?`本版本原版缓存：${stats.count} 个文件 · ${(stats.bytes/1024/1024).toFixed(2)} MB`:'浏览器未提供持久缓存，将直接下载资源。';}
 $('refreshCache').onclick=refreshCacheStatus;

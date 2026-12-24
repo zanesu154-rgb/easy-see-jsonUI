@@ -54,7 +54,7 @@ try{
  await evaluate("document.getElementById('homeButton').click()");assert.ok(await evaluate("document.getElementById('comparison').hidden"));
  await evaluate("document.getElementById('homeButton').click()");assert.equal(await evaluate("document.querySelectorAll('.comparison-card').length"),2);
  await seek(0);assert.ok(await evaluate("[...document.querySelectorAll('.comparison-status')].every(el=>Number(el.dataset.outside)>0)"));
- await evaluate("document.getElementById('pixelFont').click()");await waitFor("document.getElementById('fontStatus').textContent.includes('内置 ASCII')");
+ await evaluate("document.getElementById('pixelFont').click()");await waitFor("document.getElementById('fontStatus').textContent.includes('内置字体')");
  assert.ok(await evaluate("document.querySelectorAll('#canvas .bitmap-glyph').length>0"));assert.ok(await evaluate("document.querySelectorAll('#comparison .bitmap-glyph').length>0"));
  assert.equal(await source(),original);
  await evaluate("document.getElementById('dualPreview').click();document.getElementById('animationEnabled').click();document.getElementById('resetFont').click()");

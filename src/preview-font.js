@@ -1,13 +1,15 @@
-import {pixelFont} from './pixel-font.js';
-import {glyphAdvance,resetGlyphInk} from './text-layout.js';
+import {gameAdvance,gameFontFamily,loadGameFont} from './game-font.js';
+import {resetGlyphInk} from './text-layout.js';
 
 export class PreviewFont {
-  family='"Microsoft YaHei", sans-serif';
-  #glyphs=new Map();#urls=[];#face=null;
+  family=gameFontFamily;
+  // The built-in glyphs already fit the game's cells, so they are never stretched.
+  natural=true;
+  #width=null;#glyphs=new Map();#urls=[];#face=null;
   bitmap=char=>this.#glyphs.get(char);
-  measure=(char,size)=>{const glyph=this.#glyphs.get(char);return glyph?glyph.advance*size/9:glyphAdvance(char,size);};
-  reset(){resetGlyphInk();this.#urls.forEach(URL.revokeObjectURL);this.#urls=[];this.#glyphs.clear();if(this.#face)document.fonts.delete(this.#face);this.#face=null;this.family='"Microsoft YaHei", sans-serif';}
-  async builtin(){const result=await pixelFont();this.reset();this.#glyphs=result.glyphs;this.#urls=[result.url];return '预览字体：内置 ASCII 像素字体；中文使用回退字体';}
+  measure=(char,size)=>{const glyph=this.#glyphs.get(char);return glyph?glyph.advance*size/9:gameAdvance(char,size,this.natural&&this.#width);};
+  reset(){resetGlyphInk();this.#urls.forEach(URL.revokeObjectURL);this.#urls=[];this.#glyphs.clear();if(this.#face)document.fonts.delete(this.#face);this.#face=null;this.family=gameFontFamily;this.natural=true;}
+  async builtin(){this.#width=await loadGameFont();this.reset();return "预览字体：内置字体（西文 mac's Minecraft，中文 Unifont）";}
   async fromProject(files,file=''){
     const root=file.includes('/ui/')?file.slice(0,file.indexOf('/ui/'))+'/':'';
     const pages=new Map();
@@ -18,7 +20,7 @@ export class PreviewFont {
   async load(file){
     if(/\.(ttf|otf|woff2?)$/i.test(file.name)){
       const face=new FontFace('EasySeePreviewFont',await file.arrayBuffer());await face.load();
-      this.reset();document.fonts.add(face);this.#face=face;this.family='"EasySeePreviewFont", "Microsoft YaHei", sans-serif';return '预览字体：'+file.name+'（字宽按游戏单位校准）';
+      this.reset();document.fonts.add(face);this.#face=face;this.natural=false;this.family='"EasySeePreviewFont", "Microsoft YaHei", sans-serif';return '预览字体：'+file.name+'（字宽按游戏单位校准）';
     }
     const entries=[];
     if(/\.png$/i.test(file.name))entries.push([file.name,new Uint8Array(await file.arrayBuffer())]);

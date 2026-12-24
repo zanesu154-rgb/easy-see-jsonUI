@@ -1,3 +1,4 @@
+import {gameFontFamily} from './game-font.js';
 import {resolveProject,resolveScene} from './resolver.js';
 import {nodes} from './core.js';
 import {instantiateCollections} from './collections.js';
@@ -51,7 +52,7 @@ async function thumbnail(canvas,files,screen,simulation,route,isActive=()=>true)
       try{const image=await imageFor(path);context.imageSmoothingEnabled=false;context.filter=tintFilter(obj.color)||'none';const info=textureInfo(files,path),region=textureRegion(obj),slice=nineSlice(info.metadata,info.dimensions,obj);if(region)context.drawImage(image,...region,r.x,r.y,r.w,r.h);else if(slice)for(const part of sliceRects(slice,info.dimensions,r.w,r.h))context.drawImage(image,part.sx,part.sy,part.sw,part.sh,r.x+part.x,r.y+part.y,part.w,part.h);else context.drawImage(image,r.x,r.y,r.w,r.h);}catch{}
     }else if(['panel','screen','button'].includes(obj.type)){context.strokeStyle=obj.type==='button'?'#8bbda5':'#526575';context.strokeRect(r.x,r.y,r.w,r.h);}
     if(scene.textLayouts.has(id)){
-      const layout=scene.textLayouts.get(id);context.font='8px sans-serif';context.fillStyle=item.color?`rgb(${item.color.map(c=>c*255).join(',')})`:'#e3e8ef';context.textBaseline='top';
+      const layout=scene.textLayouts.get(id);context.font='8px '+gameFontFamily;context.fillStyle=item.color?`rgb(${item.color.map(c=>c*255).join(',')})`:'#e3e8ef';context.textBaseline='top';
       layout.lines.forEach((line,i)=>{let x=r.x;for(const glyph of line.glyphs){context.fillText(glyph.char,x,r.y+i*layout.lineHeight);x+=glyph.width;}});
     }
     context.restore();
