@@ -4,11 +4,14 @@ export function buttonControlVisible(button, childName, state = 'default') {
   const names = {
     default: controlName(button.default_control),
     hover: controlName(button.hover_control),
-    pressed: controlName(button.pressed_control)
+    pressed: controlName(button.pressed_control || button.indent_control),
+    locked: controlName(button.locked_control)
   };
   const child = controlName(childName);
   if (!child || !Object.values(names).includes(child)) return true;
-  const active = state === 'pressed' ? names.pressed || names.hover || names.default
+  // A locked look only counts when the control really has one.
+  const locked = button.enabled === false && names.locked && (button.controls || []).some(entry => entry && Object.keys(entry).some(key => controlName(key) === names.locked));
+  const active = locked ? names.locked : state === 'pressed' ? names.pressed || names.hover || names.default
     : state === 'hover' ? names.hover || names.default : names.default;
   return child === active;
 }
