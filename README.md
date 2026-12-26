@@ -16,6 +16,10 @@
 
 开关和页签（`toggle`）同样只显示当前状态的一个分支，悬停提示在鼠标移上时才出现。预览模式点击可切换，同组的单选开关互斥；用 `source_control_name` 读取 `#toggle_state` 的面板会随之打开或关闭。
 
+滑块、输入框和下拉框在预览模式可以直接使用：拖动或点击滑块（有 `slider_steps` 时按档位吸附），点击输入框后打字（支持中文输入法，受 `max_length` 限制），点击下拉框展开列表并选择。读取 `#slider_value`、`#item_name` 或 `#toggle_state` 的控件会跟着变化。列表里每一行的开关、滑块和输入框各记各的值。这些值只是查看状态，不写入文件。`server_form.custom_form` 这类由脚本生成的输入表单没有数据时，会各放一个示例控件；用 `simulation.collections.custom_form` 可换成自己的内容。滑块的刻度线、纵向滑块的方向以及下拉列表的实际高度尚未与游戏对照。
+
+没有提供的游戏状态按平时的情形处理：生存模式、键鼠操作、没有弹窗、没有加载中（见 `src/engine-state.js`）。表中没有的名称，如果一个分支等 `#x`、另一个等 `(not #x)`，只显示后者；`(#x = 1)`、`(#x = 2)` 这类多选一只显示第一个。包内的值和 `simulation.bindings` 始终优先；属性面板会在这类推定值后注明“未提供，按平时的状态”。
+
 `source_control_name` 也可以读取同一界面里任意控件的绑定值、`property_bag` 初始值、可见性、文字和贴图，不要求先后顺序；`resolve_sibling_scope` 只在同级（或同名父级）中查找。互相等待的控件取不到值，会在绑定记录里注明。`clip_ratio` 按裁掉的比例处理，保留 `clip_direction` 一侧。
 
 带 `collection_name` 的列表工厂按模拟数据生成：填写 `"collections": {"列表名": [{"#label": "第一项"}]}`，或在 `bindings` 里给出 `#collection_length` 所绑定的数量。没有数据时不生成。模拟数据里有 `title`、`subtitle` 或 `actionbar` 时，HUD 的标题和动作栏模板会出现；位移动画未播放时停在终点。
@@ -40,7 +44,7 @@
 1. `packs.js`：以 `manifest.json` 所在目录识别资源包，决定覆盖顺序。先导入的包在上，追加的依赖包在下，原版始终在最底层。导入多个包时，可在“… → 原版资源、字体与缓存”中调整顺序；顺序保存在工程设置里。
 2. `documents.js`：按“命名空间.控件名”合并各包的同名定义，每个包贡献一层。只改一个属性时，其余属性和子控件沿用下层。
 3. `modifications.js`：执行 `insert_*`、`move_*`、`swap`、`replace`、`remove`，对 `controls`、`bindings`、`variables` 等数组有效。找不到目标或原定义时给出提示。
-4. `variables.js`、`expand.js`：处理继承、同名变量透传（`"$x": "$x"`）、`variables` / `requires`，以及属性中的变量表达式。游戏自身提供的平台开关见 `platform.js`，默认关闭。
+4. `variables.js`、`expand.js`：处理继承、同名变量透传（`"$x": "$x"`）、`variables` / `requires`，以及属性中的变量表达式。游戏自身提供的平台开关见 `platform.js`，默认关闭。写在控件自身处的 `$x|default` 会替换外层同名的默认值，但不会替换外层明确给出的值；这条规则由原版写法推断。
 5. `size.js`：支持 `%`、`%c`、`%cm`、`%sm`、`%x`、`%y`、`px` 及多段加减。
 6. `nine-slice.js`：支持单个数字或 `[左, 上, 右, 下]`，并按 `base_size` 换算高清贴图。
 7. `language.js`：读取 `texts/*.lang`，优先简体中文，其次英文；`localize: false` 的文本保持原样。

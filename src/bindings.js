@@ -1,44 +1,30 @@
 import {simulationVariables} from './conditional-variables.js';
 import {collectionScope} from './collections.js';
 import {expression} from './expression.js';
-
-// Neutral inventory state; explicit simulation bindings below always take priority.
-const containerDefaults = Object.fromEntries([
-  '#item_lock_in_inventory','#item_lock_in_slot','#item_lock','#is_selected_slot',
-  '#inventory_selected_item_lock_in_inventory','#inventory_selected_item_lock_in_slot',
-  '#stack_splitting_bar_visible','#classic_stack_splitting_overlay_visible','#pocket_stack_splitting_overlay_visible',
-  '#progressive_select_down_visible','#progressive_select_up_visible',
-  '#progressive_select_left_side_visible','#progressive_select_right_side_visible',
-  '#gamepad_cursor_visible','#using_gamepad','#is_using_gamepad','#gamepad_helper_visible',
-  '#bundle_selected_item_visible','#show_bundle_tooltip_hover','#show_bundle_tooltip_pocket',
-  '#show_bundle_item_slot','#item_durability_visible',
-  '#selected_item_durability_visible','#item_storage_visible','#selected_item_storage_visible',
-  '#progress_bar_visible','#touch_progress_bar_visible','#toggle_state'
-].map(name=>[name,false]).concat([['#container_item_background',0]]));
-
-const engineDefaults = Object.fromEntries([
-  // The game opens these HUD confirmation dialogs itself, only while the player edits the touch layout.
-  '#reset_modal_visible','#close_without_saving_modal_visible',
-  // Margins around any screen; a desktop window has none.
-  '#safezone_outer_left','#safezone_inner_left','#safezone_outer_right','#safezone_inner_right',
-  '#safezone_outer_top','#safezone_inner_top','#safezone_outer_bottom','#safezone_inner_bottom'
-].map(name=>[name,false]));
+import {engineState} from './engine-state.js';
 
 const properties = new Set(['visible', 'text', 'texture', 'alpha', 'color', 'size', 'offset', 'enabled', 'clip_ratio', 'grayscale']);
 // State a property bag can start with; text and textures refer to their bag entry by name instead.
 const initialState = new Set(['visible', 'enabled', 'clip_ratio']);
 
-export function runtimeObject(obj, form, simulation = {}, parentContext = {}, sources) {
+/**
+ * One control with its bindings applied. `sources` reads other controls, `assumed` adds values for names nobody provides,
+ * and `typed` holds what the viewer entered, by property name; it wins over whatever a binding writes to that property.
+ */
+export function runtimeObject(obj, form, simulation = {}, parentContext = {}, sources, {assumed = {}, typed = {}} = {}) {
   const title = simulation.formTitle ?? form?.title ?? '';
   const body = simulation.formBody ?? form?.fields.find(f => f.kind === 'body')?.text ?? '';
   const scope = collectionScope(obj, parentContext, simulation, form);
-  const context = {
-    ...engineDefaults,
-    ...(simulation.containerTitle!==undefined||scope.containerIndex!==undefined?containerDefaults:{}),
+  // Copy the surrounding context first and fill gaps afterwards: engines copy one whole object much faster than they merge several.
+  const context = {...scope.context};
+  const base = {
+    ...(simulation.containerTitle!==undefined||scope.containerIndex!==undefined?{'#toggle_state':false}:{}),
     ...simulationVariables(simulation),
     '#using_touch':simulation.touch??false,
-    '$touch': simulation.touch ?? false,
-    ...scope.context,
+    '$touch': simulation.touch ?? false
+  };
+  for (const key in base) if (!Object.hasOwn(context, key)) context[key] = base[key];
+  Object.assign(context, {
     '#title_text': title, '#text': title, '#name': title,
     '#body_text': body, '#form_text': body,
     '#hud_title_text_string': simulation.title || '',
@@ -48,14 +34,17 @@ export function runtimeObject(obj, form, simulation = {}, parentContext = {}, so
     ...(obj._eventContext||parentContext._eventContext),
     _eventContext:obj._eventContext||parentContext._eventContext,
     _eventTick:obj._eventTick??parentContext._eventTick??simulation.runtimeSceneTick
-  };
+  });
   if (scope.index !== undefined) {
     context['#form_button_text'] = scope.context['#form_button_text'];
     context['#form_button_texture'] = scope.context['#form_button_texture'];
     context._collectionIndex = scope.index;
   }
   for (const [key, value] of Object.entries(obj)) {
-    if (key.startsWith('$')) context[key.replace(/\|default$/, '')] = value;
+    // The values worked out for this control are written without "|default"; a bare default only fills a gap.
+    if (!key.startsWith('$')) continue;
+    if (!key.endsWith('|default')) context[key] = value;
+    else if (!Object.hasOwn(context, key.slice(0, -8))) context[key.slice(0, -8)] = value;
   }
   const result = {...obj}, trace = [], own = {};
   for (const [key, value] of Object.entries(obj.property_bag && typeof obj.property_bag === 'object' && !Array.isArray(obj.property_bag) ? obj.property_bag : {})) {
@@ -69,7 +58,19 @@ export function runtimeObject(obj, form, simulation = {}, parentContext = {}, so
     trace.push({expression: result.ignored, target: 'ignored', ...evaluated});
     if (!evaluated.error) result.ignored = evaluated.value;
   }
+  // Values the game would report. They only step in for a name that nothing else provides.
+  const engine = engineState(simulation);
+  const assume = (source, given = {}) => {
+    let values = null;
+    for (const name of typeof source === 'string' ? source.match(/#\w+/g) || [] : []) {
+      if (Object.hasOwn(context, name) || Object.hasOwn(given, name)) continue;
+      const value = Object.hasOwn(engine, name) ? engine[name] : name.endsWith('_enabled') ? true : assumed[name];
+      if (value !== undefined) (values ??= {})[name] = value;
+    }
+    return values;
+  };
   const assign = (target, value) => {
+    if (Object.hasOwn(typed, target)) value = typed[target];
     context[target] = own[target] = value;
     const key = target.replace(/^#/, '');
     if (properties.has(key)) result[key] = value;
@@ -77,27 +78,35 @@ export function runtimeObject(obj, form, simulation = {}, parentContext = {}, so
   for (const binding of Array.isArray(obj.bindings) ? obj.bindings : []) {
     if (!binding || typeof binding !== 'object' || Array.isArray(binding)) continue;
     const name=binding.binding_name;
-    if (name) {
-      let evaluated;
+    if (typeof name === 'boolean') assign(binding.binding_name_override ?? '#visible', name);
+    else if (name) {
+      let evaluated,guess=null;
       if(Object.hasOwn(context,name))evaluated={value:context[name]};
       else if(typeof name==='string'&&name.startsWith('(')){
         // Binding-name expressions can contain variables naming other bindings.
         const source=name.replace(/\$[\w]+/g,key=>typeof context[key]==='string'&&/^#[\w]+$/.test(context[key])?context[key]:key);
-        evaluated=expression(source,context);
-      }else evaluated={error:'缺少模拟值 '+name};
+        guess=assume(source);
+        evaluated=expression(source,context,guess);
+      }else if((guess=assume(name)))evaluated={value:guess[name]};
+      else evaluated={error:'缺少模拟值 '+name};
       if(evaluated.error)trace.push({expression:name,...evaluated});
-      else if(binding.binding_name_override){assign(binding.binding_name_override,evaluated.value);trace.push({expression:name,target:binding.binding_name_override,...evaluated});}
+      else if(binding.binding_name_override){assign(binding.binding_name_override,evaluated.value);trace.push({expression:name,target:binding.binding_name_override,...evaluated,...(guess&&{assumed:true})});}
       else own[name]=evaluated.value;
     }
+    if (typeof binding.source_property_name === 'boolean' && binding.target_property_name) assign(binding.target_property_name, binding.source_property_name);
     if (typeof binding.source_property_name !== 'string') continue;
     // "source_control_name" reads the property of another control.
     let sourceName = binding.source_control_name;
     if (typeof sourceName === 'string' && sourceName.startsWith('$')) sourceName = context[sourceName];
+    // It can also be put together from variables, such as ("tab_" + $name).
+    else if (typeof sourceName === 'string' && sourceName.startsWith('(')) sourceName = expression(sourceName, context).value;
     const source = typeof sourceName === 'string' && sources?.(sourceName, binding);
-    const evaluated = expression(binding.source_property_name, source ? {...context, ...source} : context);
-    trace.push({expression: binding.source_property_name, target: binding.target_property_name, ...evaluated});
+    const guess = assume(binding.source_property_name, source || {});
+    const evaluated = expression(binding.source_property_name, source ? {...context, ...source} : context, guess);
+    trace.push({expression: binding.source_property_name, target: binding.target_property_name, ...evaluated, ...(guess && {assumed: true})});
     if (!evaluated.error && binding.target_property_name) assign(binding.target_property_name, evaluated.value);
   }
+  for (const target of Object.keys(typed)) assign(target, typed[target]);
   if (typeof result.text === 'string' && result.text.startsWith('#')) {
     if (Object.hasOwn(context, result.text)) result.text = context[result.text];
     else {

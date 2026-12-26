@@ -115,6 +115,7 @@ body[data-workspace=view] #viewport{padding:12px;background-image:none}
 
 /* Game picture. Its inherited text style is fixed here, so the editor theme never changes what the pack draws. */
 #canvas,.comparison-viewport,.state-frame{color-scheme:dark;color:#d7deea;font:13px/normal Inter,"Microsoft YaHei",sans-serif}
+.canvas-typing{position:fixed;margin:0;padding:0;border:0;opacity:0;pointer-events:none;resize:none}
 #canvas{position:absolute;left:0;top:0;flex-shrink:0;overflow:hidden;background:#252c38;transform-origin:top left}
 .control{position:absolute;white-space:pre-wrap;cursor:pointer;touch-action:none;user-select:none}
 .control:hover{outline:1px dashed #e59a7f}.control.selected{outline:2px solid #d97757}

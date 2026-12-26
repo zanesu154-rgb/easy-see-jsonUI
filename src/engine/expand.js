@@ -50,8 +50,8 @@ export function expandDocument(files,file,{rootName,context={},shallow=false}={}
  }
 
  // Merge the layers of one control, lowest first, on top of the template it inherits from.
- function flatten(layers,scope,chain,path){
-  const vars=layers.reduce((value,layer)=>applyVariables(value,layer.obj,{globals}),scope),top=layers.at(-1);
+ function flatten(layers,scope,chain,path,nested=false){
+  const vars=layers.reduce((value,layer)=>applyVariables(value,layer.obj,{globals,written:()=>!nested}),scope),top=layers.at(-1);
   let base={raw:{},controls:undefined,owner:undefined,found:false},inherited;
   for(let i=layers.length-1;i>=0;i--){
    let ref=layers[i].name.split('@').slice(1).join('@');if(!ref)continue;
@@ -70,7 +70,7 @@ export function expandDocument(files,file,{rootName,context={},shallow=false}={}
    else if(!found.layers.length)report('未找到继承定义：'+key+'（可能需要导入原版资源）','warning',path);
    else{
     if(found.conflicts.length)report('同一资源包内重复定义：'+key+'（'+found.conflicts.join('、')+'），当前采用后一个','warning',path);
-    base=flatten(found.layers.map(layerOf),vars,[...chain,key],path);
+    base=flatten(found.layers.map(layerOf),vars,[...chain,key],path,true);
    }
   }
   // Without the vanilla screen, a pack that only routes container content can still show that content.
@@ -83,7 +83,7 @@ export function expandDocument(files,file,{rootName,context={},shallow=false}={}
   const own=layers.at(-1),{name}=own;
   if(depth>MAX_DEPTH||++expanded>MAX_CONTROLS){report(depth>MAX_DEPTH?'控件嵌套超过 64 层':'预览展开达到 30000 个控件上限','error',depth>MAX_DEPTH?path:path.slice(0,1));return {};}
   const flat=flatten(layers,scope,path.length===1?[own.namespace+'.'+name.split('@')[0]]:[],path);
-  const vars=applyVariables(scope,flat.raw,{globals,trace:variableTrace,path}),result={};
+  const vars=applyVariables(scope,flat.raw,{globals,trace:variableTrace,path,written:key=>layers.some(layer=>Object.hasOwn(layer.obj,key))}),result={};
   const value=v=>{try{return dereference(v,vars,globals);}catch(error){report(error.message,'error',path);return v;}};
   for(const [key,v]of Object.entries(flat.raw)){
    if(key==='controls')continue;

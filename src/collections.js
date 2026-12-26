@@ -7,7 +7,21 @@ const hudFactories={
  hud_actionbar_text_factory:sim=>sim.actionbar?{id:'hud_actionbar_text',variables:{$actionbar_text:sim.actionbar}}:null
 };
 // Rows for any other collection: simulation.collections = {name: [{"#label": "First"}, ...]}.
-function collectionItems(simulation,name){const items=simulation?.collections?.[name];return Array.isArray(items)?items:undefined;}
+// Lists whose size the game decides.
+const gridDefaults={'#hotbar_grid_dimensions':[9,1]};
+// The nine hotbar slots are painted by the game, from these pictures.
+const hotbarSlots=()=>Array.from({length:9},(_,i)=>({['slot_'+i]:{type:'image',texture:'textures/ui/hotbar_'+i,size:[20,22],offset:[20*i,0],anchor_from:'top_left',anchor_to:'top_left',_generated:true}}));
+// The game fills a script's input form with one row per field. Without data, one row of each common kind stands in.
+const sampleRows={
+ custom_form:[
+  {control_id:'label','#custom_text':'示例文字'},{control_id:'toggle','#custom_text':'示例开关','#custom_toggle_enabled':true},
+  {control_id:'slider','#custom_slider_text':'示例滑块','#custom_slider_value':.5,'#custom_slider_enabled':true},
+  {control_id:'dropdown','#custom_text':'示例下拉框','#dropdown_option_text':'选项一'},
+  {control_id:'input','#custom_text':'示例输入框','#custom_placeholder_text':'在这里输入','#custom_input_text':'','#custom_input_enabled':true}
+ ].map(row=>({'#custom_tooltip_text':'',...row})),
+ custom_dropdown:['选项一','选项二','选项三'].map(text=>({'#custom_radio_text':text}))
+};
+function collectionItems(simulation,name){const items=simulation?.collections?.[name]??(Object.hasOwn(sampleRows,name)?sampleRows[name]:undefined);return Array.isArray(items)?items:undefined;}
 const itemValues=item=>item&&typeof item==='object'?Object.fromEntries(Object.entries(item).map(([key,value])=>[key.startsWith('#')?key:'#'+key,value])):{};
 const lengthName=obj=>(Array.isArray(obj.bindings)?obj.bindings:[]).find(binding=>binding?.binding_name_override==='#collection_length')?.binding_name;
 export function collectionLength(obj,simulation={}){
@@ -17,7 +31,7 @@ export function collectionLength(obj,simulation={}){
 export function collectionScope(obj,parent,simulation,form){const collection=obj.collection_name||parent?._collectionName;if(collection&&collection!=='form_buttons'){
  const context={...parent,_collectionName:collection},index=Number.isInteger(obj.collection_index)?obj.collection_index:parent?._containerIndex;
  if(index!==undefined&&['container_items','inventory_items','hotbar_items'].includes(collection)){
-  const source=collection==='container_items'?simulation.containerItems:collection==='hotbar_items'?simulation.hotbarItems:simulation.inventoryItems;const item=source?.[index]||{};Object.assign(context,{_containerIndex:index,'#collection_index':index,'#item_name':item.name||'','#hover_text':item.name||'','#item_count':String(item.count||''),'#stack_count':String(item.count||''),'#item_id_aux':item.id??0,'#item_has_durability':false,'#is_durability_visible':false,'#is_empty':!item.texture});return {context,containerIndex:index,item};
+  const source=collection==='container_items'?simulation.containerItems:collection==='hotbar_items'?simulation.hotbarItems:simulation.inventoryItems;const item=source?.[index]||{};Object.assign(context,{_containerIndex:index,'#collection_index':index,'#item_name':item.name||'','#hover_text':item.name||'','#item_count':String(item.count||''),'#stack_count':String(item.count||''),'#item_id_aux':item.id??0,'#item_has_durability':false,'#is_durability_visible':false,'#is_empty':!item.texture,'#stack_count_visible':Number(item.count)>1,...(collection==='hotbar_items'?{'#slot_selected':index===0}:{})});return {context,containerIndex:index,item};
  }
  const items=collectionItems(simulation,collection),at=Number.isInteger(obj.collection_index)?obj.collection_index:parent?._collectionName===collection?parent._itemIndex:undefined;
  if(at!==undefined)Object.assign(context,{_itemIndex:at,'#collection_index':at},itemValues(items?.[at]));else delete context._itemIndex;
@@ -34,7 +48,7 @@ export function instantiateCollections(data,files,file,simulation={},form,{rootN
  }
  templates.set(key,result);return result;
 }
-function copy(v,generated=false,depth=0,isRoot=false){if(depth>64){warnings.push('集合模板嵌套过深');return {}}if(Array.isArray(v))return v.map(x=>copy(x,generated,depth+1));if(!v||typeof v!=='object')return v;if(v.type==='grid'&&Array.isArray(simulation.bindings?.[v.grid_dimension_binding]))v={...v,grid_dimensions:simulation.bindings[v.grid_dimension_binding]};const out={...v};if(generated)out._generated=true;if(Array.isArray(v.controls))out.controls=v.controls.map(entry=>entry&&typeof entry==='object'&&!Array.isArray(entry)?Object.fromEntries(Object.entries(entry).map(([k,x])=>[k,copy(x,generated,depth+1)])):entry);if(v.type==='grid'&&Array.isArray(v.grid_dimensions)&&v.grid_dimensions.length===2){
+function copy(v,generated=false,depth=0,isRoot=false){if(depth>64){warnings.push('集合模板嵌套过深');return {}}if(Array.isArray(v))return v.map(x=>copy(x,generated,depth+1));if(!v||typeof v!=='object')return v;const dimensions=v.type==='grid'&&(simulation.bindings?.[v.grid_dimension_binding]??gridDefaults[v.grid_dimension_binding]);if(Array.isArray(dimensions))v={...v,grid_dimensions:dimensions};const out={...v};if(generated)out._generated=true;if(v.type==='custom'&&v.renderer==='hotbar_slots_renderer'&&!v.controls?.length)out.controls=hotbarSlots();if(Array.isArray(v.controls))out.controls=v.controls.map(entry=>entry&&typeof entry==='object'&&!Array.isArray(entry)?Object.fromEntries(Object.entries(entry).map(([k,x])=>[k,copy(x,generated,depth+1)])):entry);if(v.type==='grid'&&Array.isArray(v.grid_dimensions)&&v.grid_dimensions.length===2){
  const [cols,rows]=v.grid_dimensions.map(Number);
  if(Number.isInteger(cols)&&Number.isInteger(rows)&&cols>0&&rows>0){
   const count=Math.min(cols*rows,1024);if(count<cols*rows)warnings.push('网格预览最多生成 1024 格');

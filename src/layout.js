@@ -1,7 +1,9 @@
 import {resolveSize,usesUnit} from './engine/size.js';
 import {localize} from './engine/language.js';
 import {runtimeObject} from './bindings.js';
-import {toggleStates} from './toggles.js';
+import {baseName,controlName,toggleStates} from './toggles.js';
+import {exclusiveDefaults} from './engine-state.js';
+import {formInputs,placeDropdown,placeSlider,showPicked,sliderRange} from './form-inputs.js';
 import {controlFinder,lazyRuntime} from './control-sources.js';
 import {layoutText,glyphAdvance} from './text-layout.js';
 
@@ -12,16 +14,24 @@ export const contentDimension = value => usesUnit(value,'%c','%cm');
 export function textExtent(obj,maxWidth=Infinity,measure=glyphAdvance){const {w,h}=layoutText(obj,maxWidth,measure);return {w,h};}
 
 // Measure children before content-sized parents; layout percentages afterward.
-export function layoutScene(ns, rootId, {width,height,form,simulation = {},mode = 'edit',measureText,texts,toggleChoices,restingOffset} = {}) {
+export function layoutScene(ns, rootId, {width,height,form,simulation = {},mode = 'edit',measureText,texts,toggleChoices=new Map(),inputChoices,focusedInput,restingOffset} = {}) {
   const root = ns.find(n=>n.id===rootId);
   const relevant = root ? ns.filter(n=>n.path[0]===root.path[0]) : [];
   const runtime = new Map(), children = new Map(), sizes = new Map(), rects = new Map();
   const toggles = toggleStates(relevant,toggleChoices);
   const find=controlFinder(relevant);
-  const evaluate=lazyRuntime(relevant,(n,context)=>runtimeObject(n.obj,form,simulation,context,(name,binding)=>{
-    const toggle=binding.source_property_name.includes('#toggle_state')&&toggles.source(n,name);if(toggle)return toggle;
-    const target=find(n,name,binding.resolve_sibling_scope===true);return target&&evaluate(target)?._own;
-  }));
+  const inputs = formInputs(relevant,inputChoices);
+  const assumed=exclusiveDefaults(relevant);
+  const evaluate=lazyRuntime(relevant,(n,context)=>{
+    const o=runtimeObject(n.obj,form,simulation,context,(name,binding)=>{
+      const toggle=binding.source_property_name.includes('#toggle_state')&&toggles.source(n,name);if(toggle)return toggle;
+      const target=find(n,name,binding.resolve_sibling_scope===true);return target&&evaluate(target)?._own;
+    },{assumed,typed:inputs.typed(n)});
+    inputs.finish(n,o,focusedInput);
+    // Vanilla hides the hover look of a slider in its definition; the game brings it back under the pointer.
+    if(n.parent?.obj.type==='slider'&&o.visible===false&&baseName(n.parent.obj.hover_control)===controlName(n))o.visible=true;
+    return o;
+  });
   for (const n of relevant) {
     if (n.parent && (!runtime.has(n.parent.id) || runtime.get(n.parent.id)._layoutHidden || runtime.get(n.parent.id)._missingDataPlaceholder)) continue;
     const o = evaluate(n);
@@ -32,6 +42,7 @@ export function layoutScene(ns, rootId, {width,height,form,simulation = {},mode 
     runtime.set(n.id,o);
     if(n.parent) { const list=children.get(n.parent.id)||[];list.push(n);children.set(n.parent.id,list); }
   }
+  if(toggles.dropdowns.length)showPicked(relevant,runtime,evaluate,toggles,toggleChoices);
   const issues=[],extentCache=new Map();
   const labelExtent=(n,o,limit)=>{
     const key=n.id+'::'+limit;
@@ -60,7 +71,7 @@ export function layoutScene(ns, rootId, {width,height,form,simulation = {},mode 
   function measure(n,pw,ph,previous,fill) {
     const o=runtime.get(n.id);
     if(!o||o._layoutHidden)return {w:0,h:0};
-    const defaults=o.type==='label'?['default','default']:['panel','screen','collection_panel','input_panel','scroll_view','image','button','toggle','grid','custom','factory','scroll_track','scrollbar_box'].includes(o.type)||!n.parent?['100%','100%']:[100,30];
+    const defaults=o.type==='label'?['default','default']:['panel','screen','collection_panel','input_panel','scroll_view','image','button','toggle','grid','custom','factory','scroll_track','scrollbar_box','dropdown','slider','slider_box','edit_box'].includes(o.type)||!n.parent?['100%','100%']:[100,30];
     const dims=(Array.isArray(o.size)?o.size:defaults).map(v=>v==='default'&&o.type==='stack_panel'?'100%c':v);
     const content=dims.map(contentDimension),prior=previous.get(n.id)||{w:0,h:0};
     // Sizes that depend on siblings, children or the other axis start from the last pass and settle over a few passes.
@@ -72,6 +83,9 @@ export function layoutScene(ns, rootId, {width,height,form,simulation = {},mode 
       parts['%c']=spans&&along?spans.reduce((sum,size)=>sum+size[length],0):parts['%cm'];
       return parts;
     };
+    // A grid without a size of its own is as large as its cells together.
+    const cells=o.type==='grid'&&!Array.isArray(o.size)&&Array.isArray(o.grid_dimensions)&&runtime.get((children.get(n.id)||[]).find(child=>runtime.get(child.id).grid_position)?.id);
+    if(cells&&Array.isArray(cells.size)&&cells.size.every(value=>typeof value==='number'))dims.splice(0,2,...cells.size.map((value,axis)=>value*o.grid_dimensions[axis]));
     let w=content[0]?prior.w:dims[0]==='fill'?(fill?.axis===0?fill.value:pw):resolveSize(dims[0],basis(0),o.type==='label'?0:100);
     let h=content[1]?prior.h:dims[1]==='fill'?(fill?.axis===1?fill.value:ph):resolveSize(dims[1],{...basis(1),'%x':usesUnit(dims[0],'%y')?prior.w:constrain(o,0,w,pw)},o.type==='label'?0:30);
     const autoW=o.type==='label'&&(dims[0]==='default'||dims[0]===undefined);
@@ -127,6 +141,11 @@ export function layoutScene(ns, rootId, {width,height,form,simulation = {},mode 
     }
   }
   if(root)place(root,{x:0,y:0,w:width,h:height});
+  for(const n of relevant)if(rects.has(n.id)){
+    const o=runtime.get(n.id);
+    if(o.type==='slider')placeSlider(relevant,{runtime,rects},n,sliderRange(o).value);
+    if(o.type==='dropdown')placeDropdown(relevant,{rects},n);
+  }
   const textLayouts=new Map();for(const n of relevant){const o=runtime.get(n.id),r=rects.get(n.id);if(r&&['label','button'].includes(o.type))textLayouts.set(n.id,layoutText(o,r.w,measureText||glyphAdvance));}
-  return {runtime,rects,textLayouts,total:relevant.length,pruned:relevant.length-rects.size,issues,toggles};
+  return {runtime,rects,textLayouts,total:relevant.length,pruned:relevant.length-rects.size,issues,toggles,inputs};
 }
