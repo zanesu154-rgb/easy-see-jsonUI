@@ -20,6 +20,15 @@ export function scrollViews(ns,scene){
    travel:box?Math.max(0,size(track.id)-size(box.id)):0};
  });
 }
+/** The game hides the bar of a list whose content fits, unless the list asks for it with "scrollbar_always_visible". */
+export function idleBars(ns,scene){
+ const idle=new Set();
+ for(const view of scrollViews(ns,scene)){
+  const o=scene.runtime.get(view.id);if(!view.port||!view.content||view.range>0||o.scrollbar_always_visible===true)continue;
+  for(const id of [view.track,view.box])if(id&&id!==view.id)idle.add(id);
+ }
+ return idle;
+}
 export const clampScroll=(view,offset)=>Math.max(0,Math.min(view.range,Number(offset)||0));
 
 /** Move scrolled content up and scroll boxes down. Returns the same map when nothing is scrolled. */

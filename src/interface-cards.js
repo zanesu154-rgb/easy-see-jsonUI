@@ -8,11 +8,17 @@ import {presentScene} from './scene-presentation.js';
 import {sceneIssues} from './diagnostics.js';
 import {textureResource} from './resources.js';
 import {tintFilter} from './tint.js';
-import {textureInfo,textureRegion} from './texture-style.js';
+import {textureInfo,textureRegion,tileSize} from './texture-style.js';
 import {nineSlice,sliceRects} from './engine/nine-slice.js';
 import {languageTexts} from './engine/language.js';
 import {packContent} from './container-samples.js';
 import {nodeContains,screenLabel,UNUSED,UNUSED_NOTE} from './navigation.js';
+
+// The pattern is one drawing step, however small the tiles are.
+function fillTiles(context,image,[w,h],r){
+  const pattern=context.createPattern(image,'repeat');pattern.setTransform(new DOMMatrix([w/image.width,0,0,h/image.height,0,0]));
+  context.save();context.translate(r.x,r.y);context.fillStyle=pattern;context.fillRect(0,0,r.w,r.h);context.restore();
+}
 
 export function cardAnalysis(files,screen,simulation,route){
   simulation=route?.kind==='container'?{...simulation,containerTitle:route.sample}:simulation;
@@ -50,7 +56,7 @@ async function thumbnail(canvas,files,screen,simulation,route,isActive=()=>true)
     if(obj.type==='image'&&!pathCache.has(obj.texture)){const found=textureResource(files,screen.file,obj.texture);pathCache.set(obj.texture,found.path);if(found.pending)pending.add(found.official);}
     const path=obj.type==='image'&&pathCache.get(obj.texture);
     if(path){
-      try{const image=await imageFor(path);context.imageSmoothingEnabled=false;context.filter=tintFilter(obj.color)||'none';const info=textureInfo(files,path),region=textureRegion(obj),slice=nineSlice(info.metadata,info.dimensions,obj);if(region)context.drawImage(image,...region,r.x,r.y,r.w,r.h);else if(slice)for(const part of sliceRects(slice,info.dimensions,r.w,r.h))context.drawImage(image,part.sx,part.sy,part.sw,part.sh,r.x+part.x,r.y+part.y,part.w,part.h);else context.drawImage(image,r.x,r.y,r.w,r.h);}catch{}
+      try{const image=await imageFor(path);context.imageSmoothingEnabled=false;context.filter=tintFilter(obj.color)||'none';const info=textureInfo(files,path),region=textureRegion(obj),slice=nineSlice(info.metadata,info.dimensions,obj),tile=!region&&!slice&&tileSize(info,obj,r);if(region)context.drawImage(image,...region,r.x,r.y,r.w,r.h);else if(slice)for(const part of sliceRects(slice,info.dimensions,r.w,r.h))context.drawImage(image,part.sx,part.sy,part.sw,part.sh,r.x+part.x,r.y+part.y,part.w,part.h);else if(tile)fillTiles(context,image,tile,r);else context.drawImage(image,r.x,r.y,r.w,r.h);}catch{}
     }else if(['panel','screen','button'].includes(obj.type)){context.strokeStyle=obj.type==='button'?'#8bbda5':'#526575';context.strokeRect(r.x,r.y,r.w,r.h);}
     if(scene.textLayouts.has(id)){
       const layout=scene.textLayouts.get(id);context.font='8px '+gameFontFamily;context.fillStyle=item.color?`rgb(${item.color.map(c=>c*255).join(',')})`:'#e3e8ef';context.textBaseline='top';

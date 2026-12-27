@@ -5,6 +5,7 @@ import {baseName,controlName,toggleStates} from './toggles.js';
 import {exclusiveDefaults} from './engine-state.js';
 import {formInputs,placeDropdown,placeSlider,showPicked,sliderRange} from './form-inputs.js';
 import {controlFinder,lazyRuntime} from './control-sources.js';
+import {idleBars} from './scroll.js';
 import {layoutText,glyphAdvance} from './text-layout.js';
 
 const anchors = {top_left:[0,0],top_middle:[.5,0],top_right:[1,0],left_middle:[0,.5],center:[.5,.5],right_middle:[1,.5],bottom_left:[0,1],bottom_middle:[.5,1],bottom_right:[1,1]};
@@ -147,5 +148,5 @@ export function layoutScene(ns, rootId, {width,height,form,simulation = {},mode 
     if(o.type==='dropdown')placeDropdown(relevant,{rects},n);
   }
   const textLayouts=new Map();for(const n of relevant){const o=runtime.get(n.id),r=rects.get(n.id);if(r&&['label','button'].includes(o.type))textLayouts.set(n.id,layoutText(o,r.w,measureText||glyphAdvance));}
-  return {runtime,rects,textLayouts,total:relevant.length,pruned:relevant.length-rects.size,issues,toggles,inputs};
+  return {runtime,rects,textLayouts,idleBars:idleBars(relevant,{runtime,rects}),total:relevant.length,pruned:relevant.length-rects.size,issues,toggles,inputs};
 }

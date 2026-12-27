@@ -13,7 +13,7 @@ export function presentScene(ns,scene,states=new Map()){
   for(const n of ns){
     const rect=scene.rects.get(n.id),obj=scene.runtime.get(n.id);if(!rect||!obj)continue;
     const parent=n.parent&&output.get(n.parent.id),parentObj=n.parent&&scene.runtime.get(n.parent.id);
-    let visible=(parent?.visible??true)&&!obj._animationHidden;
+    let visible=(parent?.visible??true)&&!obj._animationHidden&&!scene.idleBars?.has(n.id);
     if(['button','edit_box','slider','slider_box'].includes(parentObj?.type))visible=visible&&buttonControlVisible(parentObj,n.name,states.get(n.parent.id)||'default');
     if(['toggle','dropdown'].includes(parentObj?.type))visible=visible&&toggleControlVisible(parentObj,n.name,states.get(n.parent.id)||'default',scene.toggles?.checked.get(n.parent.id));
     const ownLayer=Number(obj.layer),ownAlpha=typeof obj.alpha==='number'&&Number.isFinite(obj.alpha)?Math.max(0,Math.min(1,obj.alpha)):1;

@@ -19,6 +19,14 @@ export function textureRegion(obj){
   return [...uv,...obj.uv_size];
 }
 
+// "tiled" repeats the texture at its own size along both axes, or only along "x" or "y" and stretched on the other.
+export function tileSize(info,obj,rect){
+  const mode=obj.tiled??info.metadata?.tiled,base=obj.base_size??info.metadata?.base_size??info.dimensions;
+  if(![true,'true','x','y'].includes(mode)||!Array.isArray(base)||!base.every(value=>Number.isFinite(value)&&value>0))return null;
+  const scale=axis=>{const value=Array.isArray(obj.tiled_scale)?Number(obj.tiled_scale[axis]):1;return value>0?value:1;};
+  return [mode==='y'?rect.w:base[0]*scale(0),mode==='x'?rect.h:base[1]*scale(1)];
+}
+
 export function textureStyle(files,path,obj,rect,url) {
   const info=textureInfo(files,path),slice=nineSlice(info.metadata,info.dimensions,obj);
   const style={backgroundImage:`url("${url}")`,backgroundSize:'100% 100%',backgroundRepeat:'no-repeat',imageRendering:'pixelated'};
@@ -32,6 +40,9 @@ export function textureStyle(files,path,obj,rect,url) {
     // Slices are cut in image pixels but drawn in GUI units, so high-resolution textures keep thin borders.
     const {insets:[left,top,right,bottom],cuts:[cutLeft,cutTop,cutRight,cutBottom]}=slice;
     Object.assign(style,{backgroundImage:'none',borderImageSource:`url("${url}")`,borderImageSlice:sides([cutTop,cutRight,cutBottom,cutLeft])+' fill',borderImageWidth:sides([top,right,bottom,left],'px'),borderImageRepeat:slice.tiled?'repeat':'stretch'});
+  } else {
+    const tile=tileSize(info,obj,rect);
+    if(tile)Object.assign(style,{backgroundSize:`${tile[0]}px ${tile[1]}px`,backgroundRepeat:'repeat'});
   }
   return style;
 }
