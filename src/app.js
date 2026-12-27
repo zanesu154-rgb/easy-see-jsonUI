@@ -563,6 +563,8 @@ function openRoute(route){
   homeVisible=false;
   const saved=routePreset(route),matchesCurrent=routeMatches(route,route.kind==='container'?simulation.containerTitle:simulation.formTitle);
   simulation=saved?structuredClone(saved):route.kind==='container'?containerSimulation(files,route,simulation):matchesCurrent||route.sample===undefined?simulation:{...simulation,formTitle:route.sample,formBody:'',formButtons:[]};
+  // Coming back to a container the script still has open shows what is in it, not an older sample.
+  if(scriptRuntime.running&&runtimeContainer&&runtimeContainerRoute()?.id===route.id){const {containerSample,...rest}=simulation;simulation={...rest,containerTitle:runtimeContainer.title,containerItems:runtimeContainer.items};}
   activeForm=null;navigationOrigin=null;current=route.screen.file;selection=route.node.id;expanded.add(route.screen.id);syncSimulation();render();
   if(route.sample===undefined&&!saved&&!matchesCurrent)toast('此标题条件无法自动推断，请在模拟数据中指定 formTitle。');
 }
@@ -647,9 +649,10 @@ function currentContainer(){
 // Script-driven containers show one page at a time; let the viewer pick which sample page to look at.
 function renderContainerPages(){
  const select=$('containerPage'),pages=homeVisible?[]:routePages(files,currentContainer());const running=scriptRuntime.running&&Boolean(runtimeContainer);
- let run=$('containerScript');if(!run){run=button('',()=>{if(scriptRuntime.running&&runtimeContainer)scriptRuntime.stop();else scriptRuntime.openContainer();});run.id='containerScript';select.after(run);}
+ let run=$('containerScript');if(!run){run=button('',()=>{if(scriptRuntime.running&&runtimeContainer){scriptRuntime.declined=true;scriptRuntime.stop();}else scriptRuntime.openContainer();});run.id='containerScript';select.after(run);}
  run.hidden=!running&&(!pages.length||!scriptRuntime.canOpenContainer());run.textContent=running?'停止脚本':'运行脚本看真实数据';run.title=running?'停止后回到示例页':'在隔离环境中运行包里的脚本：不能联网，也不能读写本机文件。点击画面里的按钮会由脚本处理。';
  select.hidden=!pages.length||running;select.replaceChildren();if(!pages.length||running)return;
+ openWithScript();
  const texts=languageTexts(files),option=(value,label)=>{const item=document.createElement('option');item.value=value;item.textContent=label;select.append(item);};
  pages.forEach((page,i)=>option(page.id,`示例页 ${i+1}/${pages.length} · ${page.title?stripFormatting(localize(texts,page.title)):page.id}`));
  option('','不用示例（空格子）');
@@ -657,6 +660,17 @@ function renderContainerPages(){
  select.value=custom?'custom':simulation.containerSample||'';
  select.title='示例数据由界面自身的显示条件推断，不代表游戏存档。';
  select.onchange=()=>{const page=pages.find(item=>item.id===select.value);if(select.value==='custom')return;const {containerSample,...rest}=simulation;applySimulation(page?applyPage(rest,page):{...rest,containerItems:[]});};
+}
+// A pack whose script fills the slots shows the script's own data when its page opens. Samples remain for editing and as a fallback.
+let scriptOpening=0;
+function openWithScript(){
+ clearTimeout(scriptOpening);
+ const wanted=()=>shell.mode==='view'&&!homeVisible&&!scriptRuntime.running&&Boolean(simulation.containerSample)&&soleScriptedRoute();
+ if(!scriptRuntime.declined&&wanted())scriptOpening=setTimeout(()=>{if(wanted())scriptRuntime.autoOpen();},50);
+}
+// With several scripted containers it is unknown which one the script opens, so the viewer decides.
+function soleScriptedRoute(){
+ const route=currentContainer();return Boolean(route)&&model().routes.every(other=>other===route||other.kind!=='container'||other.sample===route.sample||!routePages(files,other).length);
 }
 function applySimulation(value){validateSimulation(value);$('simulation').value=JSON.stringify(value,null,2);$('simulate').click();}
 function renderStudio(){

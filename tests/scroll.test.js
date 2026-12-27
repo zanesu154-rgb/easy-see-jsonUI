@@ -36,3 +36,7 @@ test('dialogs that only the game opens stay closed unless simulated',()=>{
  const dialog={type:'image',bindings:[{binding_name:'#reset_modal_visible',binding_name_override:'#visible'}]};
  assert.equal(runtimeObject(dialog).visible,false);assert.equal(runtimeObject(dialog,undefined,{bindings:{'#reset_modal_visible':true}}).visible,true);
 });
+test('the bar of a list whose content fits is hidden unless the list always wants it',()=>{
+ const bar=(height,extra)=>{const {ns,s,id}=scene([{list:view(height,extra)}]),shown=presentScene(ns,s);return ['track','box','content'].map(name=>shown.get(id(name)).visible);};
+ assert.deepEqual(bar(80),[false,false,true]);assert.deepEqual(bar(200),[true,true,true]);assert.deepEqual(bar(80,{scrollbar_always_visible:true}),[true,true,true]);
+});
