@@ -25,11 +25,29 @@ export function scriptProject(files){
  }
  return {packs,sources,items,entities};
 }
-// Chest screens drawn on an entity the script spawns: hold the item that the same file checks for.
+const mentions=(code,id)=>code.includes('"'+id+'"')||code.includes("'"+id+"'");
+// Chest screens drawn on an entity the script spawns. Which item opens them is only known by trying, so every item the
+// scripts mention is a candidate; the ones named next to the spawning code come first.
 export function containerActions(project,loaded){
  if(!Object.keys(project.entities||{}).length)return [];
- const code=loaded.map(file=>project.sources[file]||'').filter(source=>/\.spawnEntity\s*\(/.test(source)).join('\n');
- return project.items.filter(item=>!item.hidden&&(code.includes('"'+item.id+'"')||code.includes("'"+item.id+"'"))).map(item=>({event:'openContainer',item:item.id,label:'手持并打开 '+item.name}));
+ const sources=loaded.map(file=>project.sources[file]||''),spawning=sources.filter(source=>/\.spawnEntity\s*\(/.test(source)).join('\n');
+ if(!spawning)return [];
+ const all=sources.join('\n'),near=[],far=[];
+ for(const item of project.items)if(!item.hidden){if(mentions(spawning,item.id))near.push(item);else if(mentions(all,item.id))far.push(item);}
+ return [...near,...far].map(item=>({event:'openContainer',item:item.id,label:'手持并打开 '+item.name}));
+}
+// Packs whose own scripts may open the container with this title: the ones that write the title out come first.
+export function openingPacks(project,title){
+ const escaped=title&&JSON.stringify(title).slice(1,-1).replace(/[^ -~]/g,char=>'\\u'+char.charCodeAt(0).toString(16).padStart(4,'0'));
+ return project.packs.filter(pack=>!pack.missing).map(pack=>{
+  const files=Object.keys(project.sources).filter(file=>file.startsWith(pack.root)),items=containerActions(project,files).map(action=>action.item);
+  return {entry:pack.entry,items,named:Boolean(title)&&files.some(file=>project.sources[file].includes(title)||project.sources[file].includes(escaped))};
+ }).filter(pack=>pack.items.length).sort((a,b)=>b.named-a.named);
+}
+// Scripts that open chest screens in an import that has no such screen. Templates and lone behaviour packs look like this.
+export function screenlessPacks(project,routes){
+ if(!project||routes.some(route=>route.kind==='container'&&route.sample!=='普通箱子'))return [];
+ return openingPacks(project).map(pack=>project.packs.find(item=>item.entry===pack.entry).name);
 }
 // Conservative candidates: item definitions referenced by reachable scripts. Actual events come from subscriptions.
 export function actionCandidates(project,loaded,events){

@@ -10,10 +10,14 @@ export function glyphAdvance(char,size=9){
   else if(/[.,!:;'|]/.test(char)&&char.length===1)advance=2;
   else if(/[It()[\]{}]/.test(char)&&char.length===1)advance=4;
   else if(char==='×')advance=5;
-  else if('、。，．：；'.includes(char))advance=4;
-  else if(char.codePointAt(0)>255)advance=9;
+  // Chinese, Japanese and Korean letters and their punctuation take eight, as measured in the game.
+  else if(char.codePointAt(0)>0x52f)advance=8;
   return advance*size/9;
 }
+
+const CLOSES=/[。，、！？；：）」』】》〉’”….,!?;:)\]}%]/,OPENS=/[（「『【《〈‘“([{]/,EASTERN=/[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/;
+// Words stay together. Eastern letters may be separated, but no line starts with a mark that closes.
+const breaks=(before,after)=>!/\s/.test(after)&&(/\s/.test(before)||!CLOSES.test(after)&&!OPENS.test(before)&&(EASTERN.test(before)||EASTERN.test(after)));
 
 export function layoutText(obj={},maxWidth=Infinity,measure=glyphAdvance){
   const font=fontMetrics(obj),limit=Math.max(0,maxWidth),lineHeight=font.lineHeight+(Number(obj.line_padding)||0);
@@ -22,7 +26,14 @@ export function layoutText(obj={},maxWidth=Infinity,measure=glyphAdvance){
     if(char==='\r')continue;
     if(char==='\n'){lines.push({glyphs:[],width:0});continue;}
     const width=measure(char,font.fontSize);let line=lines.at(-1);
-    if(line.glyphs.length&&line.width+width>limit+1e-7){line={glyphs:[],width:0};lines.push(line);}
+    // Spaces at the end of a line may hang over the edge.
+    if(line.glyphs.length&&line.width+width>limit+1e-7&&!/\s/.test(char)){
+      const all=line.glyphs;let cut=all.length;while(cut>0&&!breaks(all[cut-1].char,all[cut]?.char??char))cut--;
+      const next={glyphs:cut?all.splice(cut):[],width:0};
+      while(all.length>1&&/\s/.test(all.at(-1).char))all.pop();
+      for(const part of [line,next])part.width=part.glyphs.reduce((sum,glyph)=>sum+glyph.width,0);
+      line=next;lines.push(line);
+    }
     line.glyphs.push({char,width,style:run.style});line.width+=width;
   }
   return {lines,w:Math.min(limit,Math.max(0,...lines.map(line=>line.width))),h:lines.length*lineHeight,lineHeight};

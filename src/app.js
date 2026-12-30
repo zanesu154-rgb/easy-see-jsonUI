@@ -10,6 +10,7 @@ import {ScriptControls,renderRuntimeForm} from './script-controls.js';
 import {sampleCatalog} from './state-samples.js';
 import {StateSampleControls} from './state-sample-controls.js';
 import {cached,forget} from './cache.js';
+import {itemStyle,rendererTexture} from './item-icons.js';
 import {routePages,applyPage,containerSimulation,packContent} from './container-samples.js';
 import {previewReadiness} from './preview-readiness.js';
 import {Playback} from './playback.js';
@@ -135,7 +136,7 @@ function receiveScriptOutput(message){
 // Snapshots come from imported code; keep only the plain fields the canvas uses.
 function runtimeItems(value){
  if(!value||!Array.isArray(value.items))return null;
- return {title:String(value.title??''),items:value.items.slice(0,2048).map(item=>item?{name:String(item.name??''),count:Number.isInteger(item.count)&&item.count>0?item.count:1}:null)};
+ return {title:String(value.title??''),items:value.items.slice(0,2048).map(item=>item?{name:String(item.name??''),count:Number.isInteger(item.count)&&item.count>0?item.count:1,...(typeof item.typeId==='string'&&{typeId:item.typeId})}:null)};
 }
 function runtimeContainerRoute(){
  const routes=model().routes.filter(route=>route.kind==='container'),title=runtimeContainer.title,root=JSON.parse(selection||'[]')[0];
@@ -369,6 +370,13 @@ function draw(ns,collectionWarnings=[]) {
           else showMissingTexture(el,found,{load:loadTextures,retry:paint,refresh:()=>textureCache.delete(o.texture)});
         };paint();
       }
+      const icon=rendererTexture(files,o);
+      if(icon){
+        const paint=()=>{const found=resource(icon);
+          if(found.path)Object.assign(el.style,itemStyle(textureURL(found.path)));
+          else showMissingTexture(el,found,{load:loadTextures,retry:paint,refresh:()=>textureCache.delete(icon)});
+        };paint();
+      }
       if(o._containerSlot){
         el.classList.add('container-slot');el.dataset.containerIndex=o._containerIndex;
         if(o._containerTexture){const preview=document.createElement('div');preview.className='slot-preview';
@@ -445,7 +453,7 @@ function draw(ns,collectionWarnings=[]) {
 function controlSignature(o,context,textureKey){
   const skipped=['controls','bindings','variables','anims','offset','_restOffset','_containerItem','_context','_trace','_eventContext','_eventTick'];
   const own=Object.entries(o).filter(([key,value])=>value!==undefined&&!key.startsWith('$')&&!skipped.includes(key));
-  return JSON.stringify([context,own,o.type==='image'&&typeof o.texture==='string'&&o.texture?textureKey(o.texture):null,o._containerSlot&&o._containerTexture?[textureKey(o._containerTexture),o._containerItem?.count]:null]);
+  return JSON.stringify([context,own,o.type==='image'&&typeof o.texture==='string'&&o.texture?textureKey(o.texture):null,o._containerSlot&&o._containerTexture?[textureKey(o._containerTexture),o._containerItem?.count]:null,rendererTexture(files,o)&&textureKey(rendererTexture(files,o))]);
 }
 const scrollChoices=new Map();
 function screenScrolls(){const key=current+'::'+JSON.parse(selection||'[]')[0];if(!scrollChoices.has(key))scrollChoices.set(key,new Map());return scrollChoices.get(key);}
@@ -561,8 +569,15 @@ function openScreen(screen){
 }
 function openRoute(route){
   homeVisible=false;
+  // Items the script put into another container do not belong in this one.
+  if(scriptRuntime.running&&runtimeContainer&&simulation.containerTitle===runtimeContainer.title&&route.sample!==runtimeContainer.title){const {containerItems,containerSample,...rest}=simulation;simulation=rest;}
   const saved=routePreset(route),matchesCurrent=routeMatches(route,route.kind==='container'?simulation.containerTitle:simulation.formTitle);
   simulation=saved?structuredClone(saved):route.kind==='container'?containerSimulation(files,route,simulation):matchesCurrent||route.sample===undefined?simulation:{...simulation,formTitle:route.sample,formBody:'',formButtons:[]};
+  // A script that shows another container makes room for this one.
+  if(scriptRuntime.running&&runtimeContainer&&route.kind==='container'&&runtimeContainer.title!==route.sample&&simulation.containerSample){
+    Object.assign(runtimeBase,{simulation:structuredClone(simulation),activeForm:null,current:route.screen.file,selection:route.node.id,homeVisible:false,navigationOrigin:null});
+    expanded.add(route.screen.id);scriptRuntime.stop();return;
+  }
   // Coming back to a container the script still has open shows what is in it, not an older sample.
   if(scriptRuntime.running&&runtimeContainer&&runtimeContainerRoute()?.id===route.id){const {containerSample,...rest}=simulation;simulation={...rest,containerTitle:runtimeContainer.title,containerItems:runtimeContainer.items};}
   activeForm=null;navigationOrigin=null;current=route.screen.file;selection=route.node.id;expanded.add(route.screen.id);syncSimulation();render();
@@ -609,18 +624,22 @@ $('tree').addEventListener('click',event=>{if(event.target.closest('button'))hid
 $('searchResults').addEventListener('click',hideHome,true);
 $('homeButton').onclick=()=>{homeVisible=!homeVisible;if(homeVisible){playback.pause();comparison.dispose();homeModel=null;renderHome();}else render();};
 function routeSimulation(route){const preset=routePreset(route);return preset?structuredClone(preset):route.kind==='container'?containerSimulation(files,route,simulation):routeMatches(route,simulation.formTitle)?simulation:{...simulation,formTitle:route.sample,formButtons:[]};}
+function screenlessNotice(navigation){
+  const names=scriptRuntime.screenless(navigation.routes);
+  return names.length?'「'+names.join('」「')+'」的脚本会打开箱子界面，但导入的文件里没有这些界面的画面。如果这是模板或源码，请导入由它导出的成品包；如果画面在另一个资源包里，请一起导入。':'';
+}
 function renderHome(){
   const home=$('home');home.hidden=!homeVisible;if(homeVisible){$('previewStatus').hidden=true;$('stateSamples').hidden=true;}$('viewport').hidden=homeVisible||$('dualPreview').checked;$('comparison').hidden=homeVisible||!$('dualPreview').checked;$('breadcrumbs').hidden=homeVisible;$('screenLinks').hidden=homeVisible;
   if(!homeVisible)return;
   $('properties').replaceChildren();$('properties').textContent='选择一个界面查看属性。';
   $('screenName').textContent='界面总览 · 布局缩略图';
   const navigation=model();if(homeModel===navigation)return;homeModel=navigation;
-  interfaceCards(home,navigation,files,{simulation,presetFor:routeSimulation,openScreen,openRoute,cardData:playerCardData,loadTextures});
+  interfaceCards(home,navigation,files,{simulation,presetFor:routeSimulation,openScreen,openRoute,cardData:playerCardData,loadTextures,notice:screenlessNotice(navigation)});
 }
 
 function renderViewNavigation(){
  if(shell.mode!=='view'){sidebarModel=null;return;}
- const navigation=model();if(sidebarModel!==navigation){sidebarModel=navigation;interfaceCards(shell.viewScreens,navigation,files,{simulation,presetFor:routeSimulation,openScreen,openRoute,compact:true,lazy:true,cardData:playerCardData,loadTextures});}
+ const navigation=model();if(sidebarModel!==navigation){sidebarModel=navigation;interfaceCards(shell.viewScreens,navigation,files,{simulation,presetFor:routeSimulation,openScreen,openRoute,compact:true,lazy:true,cardData:playerCardData,loadTextures,notice:screenlessNotice(navigation)});}
  const selected=sceneNodes.find(node=>node.id===selection),route=navigation.routes.find(item=>item.kind==='container'&&item.screen.file===current&&item.node.path[0]===selected?.path[0]&&item.sample===(simulation.containerTitle??'普通箱子'))||routeForSelection(navigation,current,selected)||routeForTitle(navigation,simulation.formTitle),root=selected?.path[0];
  const screen=[...navigation.groups.values()].flat().find(screen=>screen.file===current&&screen.node.path[0]===root);
  shell.highlight(screen?.id,route?.screen.file===current?route.id:null);
@@ -649,8 +668,8 @@ function currentContainer(){
 // Script-driven containers show one page at a time; let the viewer pick which sample page to look at.
 function renderContainerPages(){
  const select=$('containerPage'),pages=homeVisible?[]:routePages(files,currentContainer());const running=scriptRuntime.running&&Boolean(runtimeContainer);
- let run=$('containerScript');if(!run){run=button('',()=>{if(scriptRuntime.running&&runtimeContainer){scriptRuntime.declined=true;scriptRuntime.stop();}else scriptRuntime.openContainer();});run.id='containerScript';select.after(run);}
- run.hidden=!running&&(!pages.length||!scriptRuntime.canOpenContainer());run.textContent=running?'停止脚本':'运行脚本看真实数据';run.title=running?'停止后回到示例页':'在隔离环境中运行包里的脚本：不能联网，也不能读写本机文件。点击画面里的按钮会由脚本处理。';
+ let run=$('containerScript');if(!run){run=button('',()=>{if(scriptRuntime.running&&runtimeContainer){scriptRuntime.declined=true;scriptRuntime.stop();}else scriptRuntime.openContainer(currentContainer()?.sample);});run.id='containerScript';select.after(run);}
+ run.hidden=!running&&(!pages.length||!scriptRuntime.canOpenContainer(currentContainer()?.sample));run.textContent=running?'停止脚本':'运行脚本看真实数据';run.title=running?'停止后回到示例页':'在隔离环境中运行包里的脚本：不能联网，也不能读写本机文件。点击画面里的按钮会由脚本处理。';
  select.hidden=!pages.length||running;select.replaceChildren();if(!pages.length||running)return;
  openWithScript();
  const texts=languageTexts(files),option=(value,label)=>{const item=document.createElement('option');item.value=value;item.textContent=label;select.append(item);};
@@ -665,15 +684,19 @@ function renderContainerPages(){
 let scriptOpening=0;
 function openWithScript(){
  clearTimeout(scriptOpening);
- const wanted=()=>shell.mode==='view'&&!homeVisible&&!scriptRuntime.running&&Boolean(simulation.containerSample)&&soleScriptedRoute();
- if(!scriptRuntime.declined&&wanted())scriptOpening=setTimeout(()=>{if(wanted())scriptRuntime.autoOpen();},50);
-}
-// With several scripted containers it is unknown which one the script opens, so the viewer decides.
-function soleScriptedRoute(){
- const route=currentContainer();return Boolean(route)&&model().routes.every(other=>other===route||other.kind!=='container'||other.sample===route.sample||!routePages(files,other).length);
+ const title=()=>shell.mode==='view'&&!homeVisible&&!scriptRuntime.running&&simulation.containerSample?currentContainer()?.sample:undefined;
+ if(title()!==undefined)scriptOpening=setTimeout(()=>{const wanted=title();if(wanted!==undefined)scriptRuntime.autoOpen(wanted);},50);
 }
 function applySimulation(value){validateSimulation(value);$('simulation').value=JSON.stringify(value,null,2);$('simulate').click();}
+// The list holds what the imported packs themselves offer, never the pages of one particular pack.
+let presetModel=null;
+function listPackScreens(navigation){
+ if(presetModel===navigation)return;presetModel=navigation;const select=$('preset');select.length=1;
+ for(const route of navigation.routes){const option=document.createElement('option');option.value=route.id;option.textContent=route.label;select.append(option);}
+ select.hidden=!navigation.routes.length;
+}
 function renderStudio(){
+ listPackScreens(model());
  const selected=sceneNodes.find(n=>n.id===selection);let root=selected;while(root?.parent)root=root.parent;
  const container=model().routes.some(r=>r.kind==='container'&&r.screen.file===current&&r.node.path[0]===root?.path[0]);$('containerControls').hidden=!container;
  $('containerTitle').value=simulation.containerTitle??'普通箱子';$('containerDevice').value=(simulation.pocketScreen??simulation.touch)?'pocket':'desktop';
@@ -751,7 +774,7 @@ $('mode').onchange=e=>{hideHome();mode=e.target.value;$('buttonState').disabled=
 function paintText(el,value){for(const run of textRuns(value)){const span=document.createElement('span');span.textContent=run.text;Object.assign(span.style,run.style);el.append(span)}}
 
 $('simulate').onclick=()=>{try{const value=JSON.parse($('simulation').value);if(!value||typeof value!=='object'||Array.isArray(value))throw Error('需要 JSON 对象');validateSimulation(value);if(scriptRuntime.running)scriptRuntime.stop();if(!applyingSample)stateSamples.manual();simulation=value;rememberSimulation();if(activeForm)showForm(activeForm,true);else render();toast('已应用模拟数据')}catch(e){toast('模拟数据无效：'+e.message)}};
-$('preset').onchange=e=>{if(e.target.value==='quest'){const route=model().routes.find(item=>item.kind!=='container'&&item.sample?.startsWith('MSQB:'));if(route){openRoute(route);if(stateSamples.groups.length){stateSamples.first();return;}}}const presets={martial:{formTitle:'武道天书',formBody:''},star:{formTitle:'北斗星空图',formBody:''},quest:{formTitle:'MSQB:小页|任务',formBody:'',bindings:{'#form_button_text':'QRA0任务说明','#form_button_texture':'textures/ui/questbook/icon_unknown'}},hud:{title:'MSHUD:境界：炼体\n气血：100 / 100',subtitle:'',actionbar:''}};$('simulation').value=JSON.stringify(presets[e.target.value]||{},null,2);const project=screens(files);const target=e.target.value==='hud'?[...project.entries,...(project.custom||[])].find(s=>s.node.name==='ms_status_panel'):project.entries.find(s=>s.namespace==='server_form'&&s.node.name==='long_form');if(target){activeForm=null;current=target.file;selection=target.node.id;expanded.add(target.id)}$('simulate').click()};
+$('preset').onchange=e=>{const route=model().routes.find(item=>item.id===e.target.value);if(!route)return;openRoute(route);if(route.kind!=='container'&&stateSamples.groups.length)stateSamples.first();};
 
 // A fitted picture never needs scrollbars. If they could appear, they would shrink the space, the picture would shrink,
 // they would vanish, and it would grow back, on every frame. clientWidth rounds up too, so measure the exact box.

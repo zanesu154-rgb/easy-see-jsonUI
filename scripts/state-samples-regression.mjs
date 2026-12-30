@@ -57,7 +57,7 @@ try{
  await evaluate("document.getElementById('applyStateSample').click()");await setSim(manual);assert.equal(await evaluate("document.getElementById('restoreStateSample').disabled"),true);
  await route('MSQB:');assert.equal(await evaluate("document.getElementById('previewStatus').dataset.kind"),'missing-buttons');
  await evaluate("[...document.querySelectorAll('#previewStatus button')].find(button=>button.textContent.includes('一键预览')).click()");
- await evaluate("document.getElementById('preset').value='quest';document.getElementById('preset').dispatchEvent(new Event('change'))");
+ await evaluate("document.getElementById('preset').value=[...document.getElementById('preset').options].find(option=>option.textContent.includes('MSQB:')).value;document.getElementById('preset').dispatchEvent(new Event('change'))");
  const mixed=await sim();assert.equal(mixed.formButtons.length,34);assert.ok(await evaluate("document.getElementById('previewStatus').hidden"));
  assert.equal(await evaluate("document.querySelectorAll('#canvas .control[data-missing-index]').length"),0);
  const invalid=await evaluate("[...document.querySelectorAll('#issues .issue')].map(el=>el.textContent).filter(text=>new RegExp('textures/ui/questbook/(g_|n_|o_|tip_|tab_|subtab_)').test(text))");assert.deepEqual(invalid,[]);

@@ -1,3 +1,4 @@
+import {itemStyle,rendererTexture} from './item-icons.js';
 import {resolveScene} from './resolver.js';
 import {instantiateCollections} from './collections.js';
 import {nodes} from './core.js';
@@ -40,6 +41,7 @@ export class Comparison {
     if(o.type==='image'&&o.texture){
      const paint=()=>{const found=resource(o.texture),path=found.path;if(path)Object.assign(el.style,textureStyle(files,path,o,r,imageURL(path)));else showMissingTexture(el,found,{tile:8,retry:paint,load:loadTexture,refresh:()=>paths.delete(o.texture)});};paint();
     }
+    const icon=rendererTexture(files,o);if(icon){const paint=()=>{const found=resource(icon);if(found.path)Object.assign(el.style,itemStyle(imageURL(found.path)));else showMissingTexture(el,found,{tile:8,retry:paint,load:loadTexture,refresh:()=>paths.delete(icon)});};paint();}
     if(o._containerSlot){el.classList.add('container-slot');if(o._containerTexture){const sprite=document.createElement('div');sprite.className='slot-preview';const paint=()=>{const found=resource(o._containerTexture),path=found.path;if(path)sprite.style.backgroundImage=`url("${imageURL(path)}")`;else showMissingTexture(sprite,found,{slot:true,retry:paint,load:loadTexture,refresh:()=>paths.delete(o._containerTexture)});};paint();if(o._containerItem?.count>1){const count=document.createElement('span');count.textContent=o._containerItem.count;sprite.append(count);}el.append(sprite);}}
     stage.append(el);elements.set(n.id,el);
    }

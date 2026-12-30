@@ -1,7 +1,7 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {glyphAdvance,layoutText} from '../src/text-layout.js';import {nodes,diagnose} from '../src/core.js';import {layoutScene} from '../src/layout.js';
-test('calibrated advances use nine for Chinese and six for ordinary letters and digits',()=>{
- assert.equal(glyphAdvance('中'),9);assert.equal(glyphAdvance('A'),6);assert.equal(glyphAdvance('3'),6);assert.equal(glyphAdvance('中',4.5),4.5);
+test('calibrated advances use eight for Chinese and six for ordinary letters and digits',()=>{
+ assert.equal(glyphAdvance('中'),8);assert.equal(glyphAdvance('A'),6);assert.equal(glyphAdvance('3'),6);assert.equal(glyphAdvance('中',4.5),4);
 });
 test('reward text fits 136 units using narrow spaces and punctuation',()=>{
  const layout=layoutText({text:'奖励 勇气之证 ×12、混沌清露 ×3'},136);

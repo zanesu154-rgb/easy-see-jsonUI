@@ -7,5 +7,5 @@ export function fontMetrics(obj = {}) {
   const base = named ?? (Number.isFinite(numeric) && numeric > 0 ? numeric : FONT_SIZES.normal);
   const factor = Number(obj.font_scale_factor ?? 1);
   const scale = Number.isFinite(factor) && factor >= 0 ? factor : 1;
-  return {fontSize: base * scale, lineHeight: base * scale * 12 / 9};
+  return {fontSize: base * scale, lineHeight: base * scale * 10 / 9};
 }

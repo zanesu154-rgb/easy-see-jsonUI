@@ -1,13 +1,13 @@
 import {normalizePlayerState} from './player-saves.js';
 import {projectStateHash} from './player-previews.js';
-import {scriptProject,actionCandidates,containerActions} from './script-project.js';
+import {scriptProject,actionCandidates,openingPacks,screenlessPacks} from './script-project.js';
 import {ScriptSandbox} from './script-sandbox.js';
 import {stripFormatting} from './text.js';
 const el=(tag,text)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 export function scriptLocation(record){const match=/easysee-pack:\/\/\/([^\s)]+?):(\d+):(\d+)/.exec(record.stack||'');const file=match?decodeURI(match[1]):record.file;return file?{file,line:match?Math.max(1,Number(match[2])-2):record.line||1}:null;}
 export class ScriptControls{
  constructor(container,{onOutput,onStop,onStart,onSource,statusBar,getWorking,onSnapshot}){
-  this.getWorking=getWorking;this.onSnapshot=onSnapshot;this.entry='';this.stateMessage='';this.container=container;this.statusBar=statusBar;this.onOutput=onOutput;this.onStop=onStop;this.onStart=onStart;this.onSource=onSource;this.project=null;this.busy=false;this.running=false;this.initialized=false;this.playing=false;this.snapshot=null;this.lastAction=null;
+  this.getWorking=getWorking;this.onSnapshot=onSnapshot;this.entry='';this.stateMessage='';this.container=container;this.statusBar=statusBar;this.onOutput=onOutput;this.onStop=onStop;this.onStart=onStart;this.onSource=onSource;this.project=null;this.busy=false;this.running=false;this.initialized=false;this.playing=false;this.snapshot=null;this.lastAction=null;this.unopened=new Set();this.openerCache=new Map();this.opening=this.unasked=null;
   this.sandbox=new ScriptSandbox(message=>this.receive(message));this.build();
  }
  build(){
@@ -34,19 +34,29 @@ export class ScriptControls{
   const project=scriptProject(files);
   // Map identity alone changes during vanilla downloads; compare source text to avoid stopping unnecessarily.
   const changed=reset||!this.project||JSON.stringify(this.project.sources)!==JSON.stringify(project.sources)||JSON.stringify(this.project.packs)!==JSON.stringify(project.packs);
-  if(changed){this.stop();const previous=this.pack.value;this.project=project;this.sourceHash=projectStateHash(project);this.entry='';this.stateMessage='';this.pack.replaceChildren();for(const p of project.packs){const option=el('option',p.name+' · '+p.entry+(p.missing?'（入口缺失）':''));option.value=p.entry;option.disabled=p.missing;this.pack.append(option);}if(project.packs.some(p=>p.entry===previous&&!p.missing))this.pack.value=previous;else this.pack.value=project.packs.find(p=>!p.missing)?.entry||'';this.status.textContent='尚未启动';this.snapshot=null;this.lastError=null;this.scriptId.value='';this.scriptMessage.value='';this.outputText.textContent='';this.actions.replaceChildren();this.candidates=null;this.errorBar.replaceChildren();this.issueList.replaceChildren();}
+  if(changed){this.unopened=new Set();this.openerCache=new Map();this.stop();const previous=this.pack.value;this.project=project;this.sourceHash=projectStateHash(project);this.entry='';this.stateMessage='';this.pack.replaceChildren();for(const p of project.packs){const option=el('option',p.name+' · '+p.entry+(p.missing?'（入口缺失）':''));option.value=p.entry;option.disabled=p.missing;this.pack.append(option);}if(project.packs.some(p=>p.entry===previous&&!p.missing))this.pack.value=previous;else this.pack.value=project.packs.find(p=>!p.missing)?.entry||'';this.status.textContent='尚未启动';this.snapshot=null;this.lastError=null;this.scriptId.value='';this.scriptMessage.value='';this.outputText.textContent='';this.actions.replaceChildren();this.candidates=null;this.errorBar.replaceChildren();this.issueList.replaceChildren();}
   if(!this.entry)this.entry=this.pack.value;this.container.hidden=!project.packs.length;this.update();
  }
  async boot(options={}){
-  if(!this.project||!this.pack.value)return;this.stop();this.unasked=Boolean(options.unasked);this.pendingContainer=Boolean(options.container);this.entry=this.pack.value;const work=this.getWorking?.(this.entry);this.lastAction=options.action??work?.action??null;this.pendingReopen=!options.container&&(options.reopen||work?.reopenOnStart)?this.lastAction:null;this.stateMessage='';this.onStart?.();this.running=true;this.initialized=false;this.busy=true;this.snapshot=null;this.actions.replaceChildren();this.candidates=null;this.status.textContent='正在加载脚本模块…';this.lastError=null;this.errorBar.replaceChildren();this.issueList.replaceChildren();this.update();
+  if(!this.project||!this.pack.value)return;this.stop();this.opening=options.opening||null;this.unasked=this.opening?.unasked?this.opening:null;this.entry=this.pack.value;const work=this.getWorking?.(this.entry);this.lastAction=options.action??work?.action??null;this.pendingReopen=!options.opening&&(options.reopen||work?.reopenOnStart)?this.lastAction:null;this.stateMessage='';this.onStart?.();this.running=true;this.initialized=false;this.busy=true;this.snapshot=null;this.actions.replaceChildren();this.candidates=null;this.status.textContent='正在加载脚本模块…';this.lastError=null;this.errorBar.replaceChildren();this.issueList.replaceChildren();this.update();
   try{await this.sandbox.start(this.project,this.entry,options.seed??work?.state??{});}catch(error){if(this.running)this.receive({type:'fatal',message:error.message});}
  }
- // Which items open a container is known before running anything: it only needs the source text.
- canOpenContainer(){return Boolean(this.project?.packs.some(pack=>!pack.missing)&&containerActions(this.project,Object.keys(this.project.sources)).length);}
- openContainer(){if(!this.running){this.boot({container:true});return;}const action=this.candidates?.find(item=>item.event==='openContainer');if(!action||this.busy)return;this.lastAction=action;this.send({type:'trigger',action});}
- // Real data without being asked. If the script cannot open a container, the sample page simply stays.
- autoOpen(){if(this.running||this.declined||!this.canOpenContainer())return;this.boot({container:true,unasked:true});}
- giveUp(){this.unasked=false;this.declined=true;this.stop();this.lastError=null;this.update();}
+ // Whether a script could open a container is known before running anything: it only needs the source text.
+ openers(title){let found=this.openerCache.get(title);if(!found)this.openerCache.set(title,found=openingPacks(this.project,title));return found;}
+ screenless(routes){return screenlessPacks(this.project,routes);}
+ canOpenContainer(title){return Boolean(this.project)&&this.openers(title).length>0;}
+ openContainer(title,{unasked=false}={}){
+  const packs=this.openers(title);if(this.running){this.sendOpening(title,packs.find(pack=>pack.entry===this.entry));return;}
+  this.openNext({title,unasked,packs});
+ }
+ openNext(opening){const pack=opening.packs[0];if(!pack)return false;this.pack.value=pack.entry;this.boot({opening:{...opening,packs:opening.packs.slice(1),items:pack.items}});return true;}
+ sendOpening(title,pack,strict=false){
+  if(!pack||this.busy)return false;
+  const action={event:'openContainer',items:pack.items,title,strict,label:'打开箱子界面'};this.lastAction=action;this.send({type:'trigger',action});return true;
+ }
+ // Real data without being asked. If no script opens this container, the sample page simply stays.
+ autoOpen(title){if(!this.running&&!this.declined&&!this.unopened.has(title)&&this.canOpenContainer(title))this.openContainer(title,{unasked:true});}
+ giveUp(opening){this.unasked=null;this.stop();this.lastError=null;if(!this.openNext(opening)){this.unopened.add(opening.title);this.update();}}
  click(index){this.send({type:'container',index});}
  stop(){const wasRunning=this.running;this.playing=false;this.running=false;this.busy=false;this.sandbox.stop();if(wasRunning){this.status.textContent='已停止';this.onStop?.();}this.update();}
  send(message){if(!this.running||this.busy)return;this.busy=true;this.update();this.sandbox.request(message);}
@@ -54,8 +64,8 @@ export class ScriptControls{
  refresh(state,action=this.lastAction){const normalized=normalizePlayerState(state);if(!this.running||!this.initialized||this.busy)throw Error('请等待脚本操作完成');this.playing=false;this.stateMessage='正在应用状态并重新预览…';this.send({type:'refresh',state:normalized,action});}
  respond(response){if(!this.snapshot?.form||this.busy)return;this.send({type:'respond',response:{id:this.snapshot.form.id,...response}});}
  receive(message){
-  if(this.unasked&&(['fatal','failed'].includes(message.type)||message.type==='snapshot'&&message.operation==='trigger'&&!message.container)){this.giveUp();return;}
-  if(message.type==='snapshot'&&message.container)this.unasked=false;
+  if(this.unasked&&(['fatal','failed'].includes(message.type)||message.type==='snapshot'&&message.operation==='trigger'&&!message.container)){this.giveUp(this.unasked);return;}
+  if(message.type==='snapshot'&&message.container)this.unasked=null;
   if(message.type==='progress'){this.status.textContent='加载：'+message.file;return;}
   if(message.type==='fatal'){this.lastError=message;this.stop();this.status.textContent=message.message;this.update();return;}
   if(message.type==='error'){this.lastError=message;this.update();this.errorBar.replaceChildren();const button=el('button',message.message);button.onclick=()=>this.openError(message);this.errorBar.append(button);return;}
@@ -69,7 +79,7 @@ export class ScriptControls{
   for(const issue of message.unsupported.slice(0,100)){const button=el('button',issue.count+' 次 · '+issue.api);button.onclick=()=>this.openError(issue);this.issueList.append(button);}
   for(const row of message.logs.filter(row=>row.level==='warn'||row.level==='error').slice(-15)){const button=el('button',stripFormatting(row.text));button.onclick=()=>this.openError({stack:row.text});this.issueList.append(button);}
   this.update();if(this.initialized)this.onOutput?.({...message,type:'snapshot'});if(message.operation==='start'&&this.pendingReopen&&message.type==='snapshot'){const action=this.pendingReopen;this.pendingReopen=null;this.refresh(message.state,action);}
-  if(message.operation==='start'&&this.pendingContainer){this.pendingContainer=false;if(message.type==='snapshot'){this.openContainer();if(this.unasked&&!this.busy)this.giveUp();}}
+  if(message.operation==='start'&&this.opening){const {title,items,unasked}=this.opening;this.opening=null;if(message.type==='snapshot')this.sendOpening(title,{items},Boolean(unasked));}
  }
  renderOutput(hud){if(!hud)return;const text=['标题：'+stripFormatting(hud.title||''),'副标题：'+stripFormatting(hud.subtitle||''),'动作栏：'+stripFormatting(hud.actionbar||''),...(hud.messages||[]).map(row=>'['+row.tick+'] '+stripFormatting(row.text))].join('\n');if(this.outputText.textContent!==text)this.outputText.textContent=text;}
  syncEventFields(){const scriptEvent=this.candidates?.[Number(this.actions.value)]?.event==='scriptEventReceive';this.scriptId.hidden=!scriptEvent;this.scriptMessage.hidden=!scriptEvent;}
