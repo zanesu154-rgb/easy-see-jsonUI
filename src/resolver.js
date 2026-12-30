@@ -18,7 +18,7 @@ function sceneContext(files,file,rootName,simulation){
 // Resolve an explicit template without expanding every root in its file.
 export function resolveTemplate(files,file,reference,options={}){
  if(typeof reference!=='string')return;
- const ref=reference.split('@').at(-1);if(!/^[\w]+\.[\w]+$/.test(ref))return;
+ const ref=reference.split('@').at(-1);if(!/^[\w:-]+\.[\w-]+$/.test(ref))return;
  const target=definitionLayers(files,ref,file).layers.at(-1);
  if(!target)return;
  const resolved=resolveProject(files,target.file,{...options,rootName:target.name});

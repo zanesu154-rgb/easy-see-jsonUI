@@ -4,7 +4,7 @@ import {applyModification} from './modifications.js';
 import {applyVariables,dereference,flatScope} from './variables.js';
 import {isVanilla} from '../resources.js';
 
-const MAX_CONTROLS=30000,MAX_DEPTH=64;
+const MAX_CONTROLS=200000,MAX_DEPTH=64;
 const ruleList=value=>Array.isArray(value)?value:record(value)?[value]:[];
 
 /**
@@ -55,7 +55,7 @@ export function expandDocument(files,file,{rootName,context={},shallow=false}={}
   let base={raw:{},controls:undefined,owner:undefined,found:false},inherited;
   for(let i=layers.length-1;i>=0;i--){
    let ref=layers[i].name.split('@').slice(1).join('@');if(!ref)continue;
-   try{ref=ref.replace(/\$[\w]+/g,key=>dereference(key,vars,globals)).replace(/^@/,'');}
+   try{ref=ref.replace(/\$[\w:]+/g,key=>dereference(key,vars,globals)).replace(/^@/,'');}
    catch(error){report(error.message,'error',path);break;}
    if(ref.includes('$')){report('继承变量未赋值：'+ref,'info',path);break;}
    if(!ref)break;
@@ -81,7 +81,7 @@ export function expandDocument(files,file,{rootName,context={},shallow=false}={}
 
  function expand(layers,scope,path,depth){
   const own=layers.at(-1),{name}=own;
-  if(depth>MAX_DEPTH||++expanded>MAX_CONTROLS){report(depth>MAX_DEPTH?'控件嵌套超过 64 层':'预览展开达到 30000 个控件上限','error',depth>MAX_DEPTH?path:path.slice(0,1));return {};}
+  if(depth>MAX_DEPTH||++expanded>MAX_CONTROLS){report(depth>MAX_DEPTH?'控件嵌套超过 64 层':'预览展开达到 200000 个控件上限','error',depth>MAX_DEPTH?path:path.slice(0,1));return {};}
   const flat=flatten(layers,scope,path.length===1?[own.namespace+'.'+name.split('@')[0]]:[],path);
   const vars=applyVariables(scope,flat.raw,{globals,trace:variableTrace,path,written:key=>layers.some(layer=>Object.hasOwn(layer.obj,key))}),result={};
   const value=v=>{try{return dereference(v,vars,globals);}catch(error){report(error.message,'error',path);return v;}};

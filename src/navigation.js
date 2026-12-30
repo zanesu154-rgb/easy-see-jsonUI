@@ -31,7 +31,27 @@ function evaluated(node,title){
   for(const n of chain){last=runtimeObject(n.obj,null,{formTitle:title},context);context=last._context;visible=visible&&last.visible!==false&&last.ignored!==true;}
   return {visible,last};
 }
-export const routeMatches=(route,title)=>{if(route.kind==='container')return title===route.sample;if(title===undefined)return false;const result=evaluated(route.node,title);return result.visible&&result.last.visible===true;};
+// Packs show a page by its visibility, or as a list that has one row for the right title and none for others.
+const isGate=node=>Boolean(node.obj.factory)&&node.obj.collection_name!=='form_buttons'&&(Array.isArray(node.obj.bindings)?node.obj.bindings:[]).some(binding=>binding?.target_property_name==='#collection_length'&&binding.source_property_name);
+const opens=(node,title)=>{const {visible,last}=evaluated(node,title);if(!visible)return false;return isGate(node)?Number(last._own['#collection_length'])>0:last.visible===true;};
+export const routeMatches=(route,title)=>{if(route.kind==='container')return title===route.sample;return title!==undefined&&opens(route.node,title);};
+
+// A page behind a title can hold variants that ask for more of the title, such as its size. A title that opens the page
+// but none of them would show nothing, so take the first one that also opens a variant.
+function fullTitle(all,node,title,accepts){
+ const variants=[],tried=new Set();
+ for(const inner of all){
+  if(inner===node||!nodeContains(node,inner)||variants.length>=60)continue;
+  const bindings=(Array.isArray(inner.obj.bindings)?inner.obj.bindings:[]).filter(binding=>binding?.target_property_name==='#visible');if(!bindings.length)continue;
+  const own=Object.fromEntries(Object.entries(inner.obj).filter(([key])=>key.startsWith('$'))),names=nameRules({...own,bindings}).filter(rule=>rule.fields.some(field=>/title/i.test(field))&&!/^%/.test(rule.name)).map(rule=>rule.name);
+  if(names.length)variants.push({inner,names});
+ }
+ if(!variants.length||variants.some(({inner})=>opens(inner,title)))return title;
+ for(const {inner,names}of variants)for(const name of names)for(const candidate of [name,title+name]){
+  if(tried.has(candidate))continue;tried.add(candidate);if(accepts(candidate)&&opens(inner,candidate))return candidate;
+ }
+ return title;
+}
 
 const models=new WeakMap();
 export function navigationModel(files,project){
@@ -41,10 +61,11 @@ export function navigationModel(files,project){
   for(const screen of screens){
     const category=interfaceCategory(screen);if(!groups.has(category))groups.set(category,[]);groups.get(category).push(screen);
     if(screen.namespace!=='server_form')continue;
-    for(const node of nodes({[screen.node.name]:screen.node.obj})){
+    const all=nodes({[screen.node.name]:screen.node.obj});
+    for(const node of all){
       if(!node.parent)continue;
       // Routing belongs to this control's own visibility, never a descendant's.
-      const visibleBindings=(Array.isArray(node.obj.bindings)?node.obj.bindings:[]).filter(b=>b?.target_property_name==='#visible');
+      const visibleBindings=(Array.isArray(node.obj.bindings)?node.obj.bindings:[]).filter(b=>b?.target_property_name===(isGate(node)?'#collection_length':'#visible'));
       const aliases=new Map(),ancestors=[];
       for(let parent=node;parent;parent=parent.parent)ancestors.unshift(parent);
       for(const parent of ancestors)for(const binding of Array.isArray(parent.obj.bindings)?parent.obj.bindings:[]){
@@ -59,12 +80,12 @@ export function navigationModel(files,project){
       // Skip conditions inside a branch already governed by a title rule.
       if(routes.some(r=>r.screen.id===screen.id&&nodeContains(r.node,node)))continue;
       const names=[...new Set(rules.map(r=>r.name))];
-      const accepts=title=>{const result=evaluated(node,title);return result.visible&&result.last.visible===true;};
+      const accepts=title=>opens(node,title);
       const positive=names.find(accepts);
       const fallback=positive===undefined&&accepts('普通表单');
-      const sample=positive??(fallback?'普通表单':undefined);
+      const sample=positive===undefined?fallback?'普通表单':undefined:fullTitle(all,node,positive,accepts);
       const links=project.forms.filter(form=>accepts(titleSample(form)));
-      const reference=node.name.split('@')[1],matches=reference?definitions.filter(d=>d.namespace+'.'+d.node.name.split('@')[0]===reference):[];
+      const reference=isGate(node)?String(node.obj.factory.control_name??'').split('@').at(-1):node.name.split('@')[1],matches=reference?definitions.filter(d=>d.namespace+'.'+d.node.name.split('@')[0]===reference):[];
       const origin=resolveProject(files,screen.file).origins.get(node.id)?.file;
       const definition=matches.find(d=>d.file===origin)||(matches.length===1?matches[0]:undefined);
       const contains=positive!==undefined&&accepts(positive+'示例');

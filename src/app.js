@@ -13,6 +13,7 @@ import {cached,forget} from './cache.js';
 import {itemStyle,rendererTexture} from './item-icons.js';
 import {routePages,applyPage,containerSimulation,packContent} from './container-samples.js';
 import {previewReadiness} from './preview-readiness.js';
+import {hudSample} from './hud-samples.js';
 import {Playback} from './playback.js';
 import {Comparison} from './comparison.js';
 import {Presets,validateSimulation} from './presets.js';
@@ -21,7 +22,7 @@ import {controlBudget} from './control-budget.js';
 import {appendPhysicalFiles} from './physical-files.js';
 import {fieldSample} from './form-titles.js';
 import {interfaceCards} from './interface-cards.js';
-import {navigationModel,routeForTitle,routeForSelection,routeMatches,titleSample,searchControls} from './navigation.js';
+import {navigationModel,interfaceCategory,routeForTitle,routeForSelection,routeMatches,titleSample,searchControls} from './navigation.js';
 import {interfaceTree} from './navigation-view.js';
 import {editValue,sourceInput} from './source-edit.js';
 import {EditSession,isEditorFile} from './edit-session.js';
@@ -250,7 +251,7 @@ function renderPicture(){
 function render(){lastPick=null;inputs.stop();dropTextureURLs();$('tree').replaceChildren();$('properties').replaceChildren();$('issues').replaceChildren();$('undo').disabled=!history.length;$('redo').disabled=!future.length;$('export').disabled=!files.size;const parsed=data();enterContainer();const {resolved,instances,ns}=buildScene();const selected=ns.find(n=>n.id===selection);const project=screens(files,$('showOriginal').checked);let activeRoot=selected;while(activeRoot?.parent)activeRoot=activeRoot.parent;
 const model=navigationModel(files,project);
 if($('browseView').value==='files'){
-const projectGroups=new Map();let groupKey='',groupBody;for(const screen of project.entries){const key=screen.file+'::'+screen.namespace;if(key!==groupKey){groupKey=key;const group=document.createElement('details');group.open=screen.file===current;const heading=document.createElement('summary');heading.textContent=(screen.namespace||'界面覆盖')+' · '+screen.file;group.append(heading);groupBody=document.createElement('div');group.append(groupBody);projectGroups.set(key,{group,body:groupBody});$('tree').append(group)}const active=screen.file===current&&screen.node.id===activeRoot?.id;const open=expanded.has(screen.id);const row=button((open?'▾ ':'▸ ')+screen.node.name,()=>{activeForm=null;const title=titleForScene(screen,simulation);if(title!==undefined)simulation={...simulation,formTitle:title};current=screen.file;selection=screen.node.id;if(open)expanded.delete(screen.id);else expanded.add(screen.id);render()},'tree-item file'+(active?' active':''));row.title=screen.file;groupBody.append(row);if(open){const treeResolved=resolveProject(files,screen.file);const children=nodes(instantiateCollections(treeResolved.data,files,screen.file,simulation,activeForm,{rootName:screen.node.name}).data);for(const n of children){let root=n;while(root.parent)root=root.parent;if(root.id!==screen.node.id||!n.parent)continue;if(!$('showOriginal').checked&&isVanilla(treeResolved.origins.get(n.id)?.file||''))continue;const el=button('└ '+n.name,()=>{activeForm=null;if(current!==screen.file||JSON.parse(selection||'[]')[0]!==n.path[0]){current=screen.file;selection=n.id;render()}else selectNode(n)},'tree-item'+(screen.file===current&&selection===n.id?' active':''));el.dataset.node=n.id;el.dataset.file=screen.file;el.style.paddingLeft=(12+(n.path.length-1)/3*14)+'px';groupBody.append(el);}for(const rule of screen.triggers){const hint=document.createElement('small');hint.textContent='名称触发：'+rule.name+' · '+rule.fields.join(', ')+' · '+rule.kind;hint.title=rule.expression;groupBody.append(hint);}for(const link of screen.links){const hint=document.createElement('small');hint.textContent='可能关联脚本：'+(link.displayTitle||stripFormatting(link.title))+' · '+link.file+':'+link.line;groupBody.append(hint);}}}
+const projectGroups=new Map();let groupKey='',groupBody;for(const screen of project.entries){const key=screen.file+'::'+screen.namespace;if(key!==groupKey){groupKey=key;const group=document.createElement('details');group.open=screen.file===current;const heading=document.createElement('summary');heading.textContent=(screen.namespace||'界面覆盖')+' · '+screen.file;group.append(heading);groupBody=document.createElement('div');group.append(groupBody);projectGroups.set(key,{group,body:groupBody});$('tree').append(group)}const active=screen.file===current&&screen.node.id===activeRoot?.id;const open=expanded.has(screen.id);const row=button((open?'▾ ':'▸ ')+screen.node.name,()=>{activeForm=null;const title=interfaceCategory(screen)==='HUD'?undefined:titleForScene(screen,simulation);if(title!==undefined)simulation={...simulation,formTitle:title};current=screen.file;selection=screen.node.id;if(open)expanded.delete(screen.id);else expanded.add(screen.id);render()},'tree-item file'+(active?' active':''));row.title=screen.file;groupBody.append(row);if(open){const treeResolved=resolveProject(files,screen.file);const children=nodes(instantiateCollections(treeResolved.data,files,screen.file,simulation,activeForm,{rootName:screen.node.name}).data);for(const n of children){let root=n;while(root.parent)root=root.parent;if(root.id!==screen.node.id||!n.parent)continue;if(!$('showOriginal').checked&&isVanilla(treeResolved.origins.get(n.id)?.file||''))continue;const el=button('└ '+n.name,()=>{activeForm=null;if(current!==screen.file||JSON.parse(selection||'[]')[0]!==n.path[0]){current=screen.file;selection=n.id;render()}else selectNode(n)},'tree-item'+(screen.file===current&&selection===n.id?' active':''));el.dataset.node=n.id;el.dataset.file=screen.file;el.style.paddingLeft=(12+(n.path.length-1)/3*14)+'px';groupBody.append(el);}for(const rule of screen.triggers){const hint=document.createElement('small');hint.textContent='名称触发：'+rule.name+' · '+rule.fields.join(', ')+' · '+rule.kind;hint.title=rule.expression;groupBody.append(hint);}for(const link of screen.links){const hint=document.createElement('small');hint.textContent='可能关联脚本：'+(link.displayTitle||stripFormatting(link.title))+' · '+link.file+':'+link.line;groupBody.append(hint);}}}
 if(project.custom?.length){
   const groups=new Map();
   for(const screen of project.custom){
@@ -493,7 +494,7 @@ function installScrolling(){
   canvas.addEventListener('click',event=>{if(dragged){dragged=false;event.stopPropagation();event.preventDefault();}},true);
 }
 installScrolling();
-async function unpack(zip,prefix,target,depth=0){if(depth>4)throw Error('嵌套包层数过多');for(const entry of Object.values(zip.files)){if(entry.dir)continue;const name=entry.name.replace(/\\/g,'/');if(name.split('/').includes('..')||name.startsWith('/'))throw Error('包内路径无效');const b=await entry.async('uint8array');if(b.length>100*1024*1024)throw Error('单个文件过大');if(/\.(mcpack|mcaddon)$/i.test(name)){await unpack(await JSZip.loadAsync(b),prefix+name+'/',target,depth+1)}else target.set(prefix+name,b);if(target.size>10000)throw Error('包内文件过多')}}
+async function unpack(zip,prefix,target,depth=0){if(depth>4)throw Error('嵌套包层数过多');for(const entry of Object.values(zip.files)){if(entry.dir)continue;const name=entry.name.replace(/\\/g,'/');if(name.split('/').includes('..')||name.startsWith('/'))throw Error('包内路径无效');const b=await entry.async('uint8array');if(b.length>100*1024*1024)throw Error('单个文件过大');if(/\.(mcpack|mcaddon|mcworld|mctemplate)$/i.test(name)){await unpack(await JSZip.loadAsync(b),prefix+name+'/',target,depth+1)}else target.set(prefix+name,b);if(target.size>60000)throw Error('包内文件过多')}}
 async function load(list,appendImport){if(!list.length)return;try{const next=appendImport?new Map(files):new Map([...files].filter(([p])=>isVanilla(p)));const incoming=new Map();for(const f of list){if(f.size>150*1024*1024)throw Error('第一版支持 150 MB 以下的文件');if(/\.json$/i.test(f.name))incoming.set(f.name,new Uint8Array(await f.arrayBuffer()));else{if(!globalThis.JSZip)throw Error('压缩包组件未加载');await unpack(await JSZip.loadAsync(f),'',incoming)}}const settingsEntries=[...incoming].filter(([path])=>isEditorFile(path)&&path.endsWith('/project.json'));
 if(settingsEntries.length>1)throw Error('包中包含多份工程设置，请分别导入。');
 const importedSettings=settingsEntries.length?text(settingsEntries[0][1]):null;
@@ -562,9 +563,13 @@ function model(){return navigationModel(files,screens(files,$('showOriginal').ch
 function syncSimulation(){ $('simulation').value=JSON.stringify(simulation,null,2); }
 function routePreset(route){const saved=routePresets.get(route.id);return saved&&routeMatches(route,route.kind==='container'?saved.containerTitle:saved.formTitle)?saved:undefined;}
 function rememberSimulation(){homeModel=null;sidebarModel=null;const navigation=model(),route=navigation.routes.find(r=>r.kind==='container'&&r.screen.file===current&&r.sample===simulation.containerTitle)||routeForTitle(navigation,simulation.formTitle);if(route)routePresets.set(route.id,structuredClone(simulation));}
+let hudExample=null;
 function openScreen(screen){
   homeVisible=false;activeForm=null;navigationOrigin=null;current=screen.file;selection=screen.node.id;
   const title=titleForScene(screen,simulation);if(title!==undefined)simulation={...simulation,formTitle:title};
+  // A sample text belongs to the part it opened, so it goes away with it unless the user changed it.
+  if(hudExample&&!scriptRuntime.running)for(const [key,text]of Object.entries(hudExample))if(simulation[key]===text){const {[key]:gone,...rest}=simulation;simulation=rest;}
+  hudExample=scriptRuntime.running?null:hudSample(files,screen,simulation);if(hudExample)simulation={...simulation,...hudExample};
   syncSimulation();render();
 }
 function openRoute(route){
@@ -572,7 +577,7 @@ function openRoute(route){
   // Items the script put into another container do not belong in this one.
   if(scriptRuntime.running&&runtimeContainer&&simulation.containerTitle===runtimeContainer.title&&route.sample!==runtimeContainer.title){const {containerItems,containerSample,...rest}=simulation;simulation=rest;}
   const saved=routePreset(route),matchesCurrent=routeMatches(route,route.kind==='container'?simulation.containerTitle:simulation.formTitle);
-  simulation=saved?structuredClone(saved):route.kind==='container'?containerSimulation(files,route,simulation):matchesCurrent||route.sample===undefined?simulation:{...simulation,formTitle:route.sample,formBody:'',formButtons:[]};
+  simulation=saved?structuredClone(saved):route.kind==='container'?containerSimulation(files,route,simulation):matchesCurrent?simulation:route.sample===undefined?{...simulation,formTitle:''}:{...simulation,formTitle:route.sample,formBody:'',formButtons:[]};
   // A script that shows another container makes room for this one.
   if(scriptRuntime.running&&runtimeContainer&&route.kind==='container'&&runtimeContainer.title!==route.sample&&simulation.containerSample){
     Object.assign(runtimeBase,{simulation:structuredClone(simulation),activeForm:null,current:route.screen.file,selection:route.node.id,homeVisible:false,navigationOrigin:null});
@@ -634,12 +639,12 @@ function renderHome(){
   $('properties').replaceChildren();$('properties').textContent='选择一个界面查看属性。';
   $('screenName').textContent='界面总览 · 布局缩略图';
   const navigation=model();if(homeModel===navigation)return;homeModel=navigation;
-  interfaceCards(home,navigation,files,{simulation,presetFor:routeSimulation,openScreen,openRoute,cardData:playerCardData,loadTextures,notice:screenlessNotice(navigation)});
+  interfaceCards(home,navigation,files,{simulation,presetFor:routeSimulation,openScreen,openRoute,cardData:playerCardData,loadTextures,sampleFor:(screen,sample)=>scriptRuntime.running?null:hudSample(files,screen,sample),notice:screenlessNotice(navigation)});
 }
 
 function renderViewNavigation(){
  if(shell.mode!=='view'){sidebarModel=null;return;}
- const navigation=model();if(sidebarModel!==navigation){sidebarModel=navigation;interfaceCards(shell.viewScreens,navigation,files,{simulation,presetFor:routeSimulation,openScreen,openRoute,compact:true,lazy:true,cardData:playerCardData,loadTextures,notice:screenlessNotice(navigation)});}
+ const navigation=model();if(sidebarModel!==navigation){sidebarModel=navigation;interfaceCards(shell.viewScreens,navigation,files,{simulation,presetFor:routeSimulation,openScreen,openRoute,compact:true,lazy:true,cardData:playerCardData,loadTextures,sampleFor:(screen,sample)=>scriptRuntime.running?null:hudSample(files,screen,sample),notice:screenlessNotice(navigation)});}
  const selected=sceneNodes.find(node=>node.id===selection),route=navigation.routes.find(item=>item.kind==='container'&&item.screen.file===current&&item.node.path[0]===selected?.path[0]&&item.sample===(simulation.containerTitle??'普通箱子'))||routeForSelection(navigation,current,selected)||routeForTitle(navigation,simulation.formTitle),root=selected?.path[0];
  const screen=[...navigation.groups.values()].flat().find(screen=>screen.file===current&&screen.node.path[0]===root);
  shell.highlight(screen?.id,route?.screen.file===current?route.id:null);

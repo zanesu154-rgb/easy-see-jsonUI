@@ -1,10 +1,12 @@
 import {cached} from '../cache.js';
 import {parse} from '../core.js';
 import {isVanilla} from '../resources.js';
+import {vanillaRootIndex} from '../vanilla-root-index.js';
 import {sameDefinition} from '../baseline.js';
 import {applyVariables,flatScope} from './variables.js';
 import {platformVariables} from './platform.js';
 import {packRank,packRoot} from './packs.js';
+import {withNamespace} from './namespace.js';
 
 const decode=bytes=>new TextDecoder().decode(bytes);
 export const record=value=>Boolean(value&&typeof value==='object'&&!Array.isArray(value));
@@ -14,7 +16,7 @@ export function documents(files){return cached(files,'engine:documents',()=>{
  const docs=new Map(),index=new Map();
  for(const [file,bytes]of files){
   if(!/\.json$/i.test(file)||file.includes('/textures/'))continue;
-  const data=parse(decode(bytes)).data;if(!data?.namespace)continue;docs.set(file,data);
+  const data=withNamespace(file,parse(decode(bytes)).data);if(!data?.namespace)continue;docs.set(file,data);
   for(const [name,obj]of Object.entries(data))if(record(obj)&&!name.startsWith('$')){
    const key=data.namespace+'.'+name.split('@')[0],list=index.get(key)||[];
    list.push({file,name,obj,namespace:data.namespace});index.set(key,list);
@@ -37,6 +39,13 @@ export function nestedDefinition(files,namespace,address,originFile){
  }
 }
 
+// Files a pack leaves out of its own _ui_defs.json are not loaded by the game: old copies and backups live there.
+function leftOut(files,file){
+ const root=packRoot(files,file),listed=cached(files,'engine:ui-defs:'+root,()=>{const bytes=files.get((root&&!root.endsWith('/')?root+'/':root)+'ui/_ui_defs.json'),list=bytes&&parse(decode(bytes)).data?.ui_defs;return Array.isArray(list)?new Set(list):null;});
+ const at=file.indexOf('ui/',root.length);
+ return Boolean(listed&&at>=0&&!listed.has(file.slice(at))&&!vanillaRootIndex.files[file.split('/').at(-1)]);
+}
+
 // Definitions of one control, lowest layer first. One pack contributes at most one layer.
 export function definitionLayers(files,key,originFile){
  const all=documents(files).index.get(key)||[];
@@ -46,6 +55,7 @@ export function definitionLayers(files,key,originFile){
  for(const item of all){
   const root=packRoot(files,item.file),previous=packs.get(root);
   if(!previous){packs.set(root,item);continue;}
+  const skipped=leftOut(files,item.file);if(skipped!==leftOut(files,previous.file)){if(!skipped)packs.set(root,item);continue;}
   if(item.file!==previous.file&&!sameDefinition(item.obj,previous.obj)&&!isVanilla(item.file))conflicts.push(item.file,previous.file);
   // Within a pack, prefer the file being resolved, then the later definition.
   if(previous.file!==originFile)packs.set(root,item);

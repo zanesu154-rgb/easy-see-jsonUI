@@ -1,3 +1,4 @@
+import {runtimeObject} from './bindings.js';
 import {simulationVariables} from './conditional-variables.js';
 const buttonCache=new WeakMap();
 import {resolveTemplate} from './resolver.js';
@@ -23,6 +24,18 @@ const sampleRows={
 };
 function collectionItems(simulation,name){const items=simulation?.collections?.[name]??(Object.hasOwn(sampleRows,name)?sampleRows[name]:undefined);return Array.isArray(items)?items:undefined;}
 const itemValues=item=>item&&typeof item==='object'?Object.fromEntries(Object.entries(item).map(([key,value])=>[key.startsWith('#')?key:'#'+key,value])):{};
+// A pack can work the number of rows out itself: "#collection_length" from an expression, or a list of template names.
+// Packs use it to put a whole page behind a title, as one row or none.
+function computedRows(obj,simulation,form,scope){
+ const bindings=Array.isArray(obj.bindings)?obj.bindings:[];if(!bindings.some(binding=>binding?.target_property_name==='#collection_length'&&binding.source_property_name!==undefined))return undefined;
+ const chain=[];for(let at=scope;at;at=at.parent)chain.unshift(at.obj);
+ const variables={};
+ for(const item of chain)for(const [key,value]of Object.entries(item))if(key.startsWith('$')){if(!key.endsWith('|default'))variables[key]=value;else if(!Object.hasOwn(variables,key.slice(0,-8)))variables[key.slice(0,-8)]=value;}
+ const {_own,_context}=runtimeObject({...Object.fromEntries(Object.entries(obj).filter(([key])=>key.startsWith('$'))),bindings,property_bag:obj.property_bag},form,simulation,variables);
+ let value=_own['#collection_length'];if(typeof value==='string'&&Object.hasOwn(_context,value))value=_context[value];
+ if(Array.isArray(value))return {ids:value.map(String)};
+ const count=Math.floor(Number(value));return {count:count>0?count:0};
+}
 const lengthName=obj=>(Array.isArray(obj.bindings)?obj.bindings:[]).find(binding=>binding?.binding_name_override==='#collection_length')?.binding_name;
 export function collectionLength(obj,simulation={}){
  const items=collectionItems(simulation,obj.collection_name);if(items)return items.length;
@@ -36,7 +49,7 @@ export function collectionScope(obj,parent,simulation,form){const collection=obj
  const items=collectionItems(simulation,collection),at=Number.isInteger(obj.collection_index)?obj.collection_index:parent?._collectionName===collection?parent._itemIndex:undefined;
  if(at!==undefined)Object.assign(context,{_itemIndex:at,'#collection_index':at},itemValues(items?.[at]));else delete context._itemIndex;
  return {context};
-}const buttons=formButtons(simulation,form),index=Number.isInteger(obj.collection_index)?obj.collection_index:parent?._collectionIndex;const context={...parent,_collectionName:collection||'form_buttons','#form_button_contents':buttons.length};if(index===undefined)return {context};const item=buttons[index];return {index,missing:!item,context:{...context,_collectionIndex:index,'#collection_index':index,'#form_button_text':item?.text||'','#form_button_texture':item?.texture||'','#button_id':item?.button_id??'button.form_button_click'}}}
+}const buttons=formButtons(simulation,form),index=Number.isInteger(obj.collection_index)?obj.collection_index:parent?._collectionIndex;const context={...parent,_collectionName:collection||'form_buttons','#form_button_contents':buttons.length,'#form_button_length':buttons.length};if(index===undefined)return {context};const item=buttons[index];return {index,missing:!item,context:{...context,_collectionIndex:index,'#collection_index':index,'#form_button_text':item?.text||'','#form_button_texture':item?.texture||'','#button_id':item?.button_id??'button.form_button_click'}}}
 // Collection factories use their data. A selected event factory can additionally
 // show one read-only sample per template; this does not simulate game events.
 export function instantiateCollections(data,files,file,simulation={},form,{rootName,previewFactory=false}={}){const buttons=formButtons(simulation,form),warnings=[],templates=new Map();let created=0,gridCreated=0;function template(ref,extra){
@@ -48,33 +61,34 @@ export function instantiateCollections(data,files,file,simulation={},form,{rootN
  }
  templates.set(key,result);return result;
 }
-function copy(v,generated=false,depth=0,isRoot=false){if(depth>64){warnings.push('集合模板嵌套过深');return {}}if(Array.isArray(v))return v.map(x=>copy(x,generated,depth+1));if(!v||typeof v!=='object')return v;const dimensions=v.type==='grid'&&(simulation.bindings?.[v.grid_dimension_binding]??gridDefaults[v.grid_dimension_binding]);if(Array.isArray(dimensions))v={...v,grid_dimensions:dimensions};const out={...v};if(generated)out._generated=true;if(v.type==='custom'&&v.renderer==='hotbar_slots_renderer'&&!v.controls?.length)out.controls=hotbarSlots();if(Array.isArray(v.controls))out.controls=v.controls.map(entry=>entry&&typeof entry==='object'&&!Array.isArray(entry)?Object.fromEntries(Object.entries(entry).map(([k,x])=>[k,copy(x,generated,depth+1)])):entry);if(v.type==='grid'&&Array.isArray(v.grid_dimensions)&&v.grid_dimensions.length===2){
+function copy(v,generated=false,depth=0,isRoot=false,scope=null){if(depth>64){warnings.push('集合模板嵌套过深');return {}}if(Array.isArray(v))return v.map(x=>copy(x,generated,depth+1,false,scope));if(!v||typeof v!=='object')return v;const inner={obj:v,parent:scope};const dimensions=v.type==='grid'&&(simulation.bindings?.[v.grid_dimension_binding]??gridDefaults[v.grid_dimension_binding]);if(Array.isArray(dimensions))v={...v,grid_dimensions:dimensions};const out={...v};if(generated)out._generated=true;if(v.type==='custom'&&v.renderer==='hotbar_slots_renderer'&&!v.controls?.length)out.controls=hotbarSlots();if(Array.isArray(v.controls))out.controls=v.controls.map(entry=>entry&&typeof entry==='object'&&!Array.isArray(entry)?Object.fromEntries(Object.entries(entry).map(([k,x])=>[k,copy(x,generated,depth+1,false,inner)])):entry);if(v.type==='grid'&&Array.isArray(v.grid_dimensions)&&v.grid_dimensions.length===2){
  const [cols,rows]=v.grid_dimensions.map(Number);
  if(Number.isInteger(cols)&&Number.isInteger(rows)&&cols>0&&rows>0){
   const count=Math.min(cols*rows,1024);if(count<cols*rows)warnings.push('网格预览最多生成 1024 格');
   const target=template(v.grid_item_template),base=target?.obj||{type:'panel'};out.controls=[...(out.controls||[])];
   for(let index=0;index<count;index++){
-   const item=copy({...base,type:base.type||'panel',size:base.size||['100%','100%'],collection_name:v.collection_name||base.collection_name||base.$item_collection_name||'container_items',collection_index:index,grid_position:[index%cols,Math.floor(index/cols)],_containerSlot:true,_templateFile:target?.file},true,depth+1);
+   const item=copy({...base,type:base.type||'panel',size:base.size||['100%','100%'],collection_name:v.collection_name||base.collection_name||base.$item_collection_name||'container_items',collection_index:index,grid_position:[index%cols,Math.floor(index/cols)],_containerSlot:true,_templateFile:target?.file},true,depth+1,false,inner);
    out.controls.push({['slot_'+index]:item});gridCreated++;
   }
  }
 }
+const computed=v.factory?computedRows(v,simulation,form,scope):undefined;
 const buttonRef=v.collection_name==='form_buttons'&&(v.factory?.control_ids?.button||v.factory?.control_name);
-if(buttonRef){const target=template(buttonRef),base=target?.obj;if(!base)warnings.push('未找到按钮工厂模板：'+buttonRef);else{out.controls=[...(out.controls||[])];for(const item of buttons){if(created>=500){warnings.push('集合实例数量达到 500 上限');break}created++;out.controls.push({['button_'+item.index]:copy({...base,_templateFile:target.file,collection_index:item.index},true,depth+1)})}}}const messages=Array.isArray(simulation.chatMessages)&&v.factory?.name==='chat_item_factory'?simulation.chatMessages.slice(-32):undefined;
+if(buttonRef){const target=template(buttonRef),base=target?.obj;if(!base)warnings.push('未找到按钮工厂模板：'+buttonRef);else{out.controls=[...(out.controls||[])];for(const item of computed?.count===undefined?buttons:buttons.slice(0,computed.count)){if(created>=500){warnings.push('集合实例数量达到 500 上限');break}created++;out.controls.push({['button_'+item.index]:copy({...base,_templateFile:target.file,collection_index:item.index},true,depth+1,false,inner)})}}}const messages=Array.isArray(simulation.chatMessages)&&v.factory?.name==='chat_item_factory'?simulation.chatMessages.slice(-32):undefined;
 // While a title or an action bar message is showing, the game puts one copy of these HUD templates on screen.
 const hud=typeof v.factory?.name==='string'&&Object.hasOwn(hudFactories,v.factory.name)?hudFactories[v.factory.name](simulation):null,hudRef=hud&&v.factory.control_ids?.[hud.id];
 // Any other list: one control per row, once its data or its length is known.
-const rows=!messages&&v.factory&&v.collection_name&&v.collection_name!=='form_buttons'?collectionLength(v,simulation):0;
+const rows=messages||!v.factory||v.collection_name==='form_buttons'?0:computed?computed.ids?.length??computed.count:v.collection_name?collectionLength(v,simulation):0;
 if(typeof hudRef==='string'){
  const target=template(hudRef,hud.variables);
  if(target)out.controls=[...(out.controls||[]),{[hudRef.split('@')[0]||hud.id]:copy({...target.obj,_templateFile:target.file},true,depth+1)}];else warnings.push('未找到 HUD 文字模板：'+hudRef);
-}else if(rows){
+}else if(rows&&typeof hudRef!=='string'){
  const ids=v.factory.control_ids&&typeof v.factory.control_ids==='object'?v.factory.control_ids:{},items=collectionItems(simulation,v.collection_name);out.controls=[...(out.controls||[])];
  for(let index=0;index<rows;index++){
   if(created>=500){warnings.push('集合实例数量达到 500 上限');break;}
-  const id=items?.[index]?.control_id,ref=Object.hasOwn(ids,id??'')?ids[id]:v.factory.control_name||Object.values(ids)[0],target=typeof ref==='string'&&template(ref);
+  const id=computed?.ids?.[index]??items?.[index]?.control_id,ref=Object.hasOwn(ids,id??'')?ids[id]:v.factory.control_name||Object.values(ids)[0],target=typeof ref==='string'&&template(ref);
   if(!target){warnings.push('未找到列表模板：'+ref);break;}
-  created++;out.controls.push({[ref.split('@')[0]||target.name]:copy({...target.obj,_templateFile:target.file,collection_index:index},true,depth+1)});
+  created++;out.controls.push({[ref.split('@')[0]||target.name]:copy({...target.obj,_templateFile:target.file,...(v.collection_name?{collection_index:index}:{})},true,depth+1,false,inner)});
  }
 }else if(((isRoot&&rootName&&previewFactory)||messages)&&v.factory?.control_ids&&v.collection_name!=='form_buttons'){
  const entries=Object.entries(v.factory.control_ids);out.controls=[...(out.controls||[])];

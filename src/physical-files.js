@@ -1,10 +1,11 @@
 import {parse,nodes} from './core.js';
+import {withNamespace} from './engine/namespace.js';
 import {cached} from './cache.js';
 import {isVanilla} from './resources.js';
 export function physicalFiles(files){return cached(files,'physical-ui-files',()=>[...files].flatMap(([file,bytes])=>{
  if(isVanilla(file)||!/\.json$/i.test(file)||file.includes('/textures/'))return [];
  const parsed=parse(new TextDecoder().decode(bytes));if(!/(^|\/)ui\//.test(file)&&!parsed.data?.namespace)return [];
- return [{file,namespace:parsed.data?.namespace||'',nodes:nodes(parsed.data).filter(n=>!n.parent),error:parsed.error}];
+ return [{file,namespace:withNamespace(file,parsed.data)?.namespace||'',nodes:nodes(parsed.data).filter(n=>!n.parent),error:parsed.error}];
 }));}
 export function appendPhysicalFiles(container,files,project,groups,{current,showOriginal,open}){
  const shown=new Set([...project.entries,...project.custom||[]].map(s=>s.id)),unchanged=new Set(project.unchanged.map(s=>s.id));
