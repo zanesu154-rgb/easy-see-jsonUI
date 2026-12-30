@@ -70,10 +70,11 @@ async function thumbnail(canvas,files,screen,simulation,route,isActive=()=>true)
 }
 
 const generations=new WeakMap(),observers=new WeakMap();
-export function interfaceCards(container,model,files,{simulation,presetFor,openScreen,openRoute,compact=false,lazy=false,cardData,loadTextures}){
+export function interfaceCards(container,model,files,{simulation,presetFor,openScreen,openRoute,compact=false,lazy=false,cardData,loadTextures,notice=''}){
   observers.get(container)?.disconnect();const generation={};generations.set(container,generation);const active=()=>container.isConnected&&!container.hidden&&generations.get(container)===generation;
   let running=false;const queue=[];
   container.replaceChildren();const jobs=[];
+  if(notice){const line=document.createElement('p');line.className='import-notice';line.textContent=notice;container.append(line);}
   for(const [category,screens]of model.groups){
     const wall=document.createElement('div');wall.className='screen-cards';
     const later=[],unused=category===UNUSED;

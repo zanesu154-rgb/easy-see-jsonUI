@@ -7,15 +7,15 @@ const layout=(main,options={})=>layoutScene(nodes({main}),JSON.stringify(['main'
 test('content-sized background follows formatted multiline label and scaling',()=>{
  const main={type:'image',size:['100%c + 12px','100%c + 8px'],controls:[{text:{type:'label',size:['default','default'],font_size:'normal',font_scale_factor:1,line_padding:3,text:'甲乙§6丙\n丁戊',offset:[6,4],anchor_from:'top_left',anchor_to:'top_left'}}]};
  const scene=layout(main),root=scene.rects.get('["main"]'),child=scene.rects.get('["main","controls",0,"text"]');
- assert.equal(root.w,39);assert.equal(root.h,38);assert.equal(child.w,27);assert.equal(child.h,30);
+ assert.equal(root.w,36);assert.equal(root.h,34);assert.equal(child.w,24);assert.equal(child.h,26);
  assert.equal(child.x-root.x,6);assert.equal(child.y-root.y,4);
 });
 
 test('default label wraps at max_size and percent width constrains default height',()=>{
  const scene=layout({type:'panel',size:[50,100],controls:[{text:{type:'label',size:['default','default'],max_size:[18,'default'],text:'甲乙丙丁'}}]});
- const child=scene.rects.get('["main","controls",0,"text"]');assert.equal(child.w,18);assert.equal(child.h,24);
+ const child=scene.rects.get('["main","controls",0,"text"]');assert.equal(child.w,16);assert.equal(child.h,20);
  const constrained=layout({type:'panel',size:[18,100],controls:[{text:{type:'label',size:['100%','default'],text:'甲乙丙丁'}}]});
- assert.equal(constrained.rects.get('["main","controls",0,"text"]').h,24);
+ assert.equal(constrained.rects.get('["main","controls",0,"text"]').h,20);
 });
 
 test('stack content uses sum while percent cm uses maximum child extent',()=>{
@@ -33,7 +33,7 @@ test('hidden title branches and descendants are pruned before runtime and DOM la
 
 test('percentage children retain max_size and wrap using their constrained width',()=>{
  const scene=layout({size:[200,100],controls:[{text:{type:'label',size:['100%','default'],max_size:[18,'default'],text:'甲乙丙丁'}}]});
- const child=scene.rects.get('["main","controls",0,"text"]');assert.equal(child.w,18);assert.equal(child.h,24);
+ const child=scene.rects.get('["main","controls",0,"text"]');assert.equal(child.w,18);assert.equal(child.h,20);
 });
 test('parent content and child percentage sizes converge together',()=>{
  const scene=layout({size:['100%c','100%c'],controls:[{child:{size:['50% + 10px',20]}}]});

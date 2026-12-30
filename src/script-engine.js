@@ -109,12 +109,25 @@ export function createBedrockRuntime({emit=()=>{},seed={},entities={}}={}){
   const resolve=pending.get(id);pending.delete(id);currentForm=null;emit({type:'formClosed',id});resolve(canceled?{canceled:true,cancelationReason:'UserClosed'}:form.kind==='modal'?{canceled:false,formValues:values}:{canceled:false,selection});await Promise.resolve();await Promise.resolve();return snapshot();}
  // Packs register components and read their saved data in these events, before any player action.
  function boot(){const registry=wrap({},'startup');dispatch('systemBefore','startup',{itemComponentRegistry:wrap({registerCustomComponent(){}},'itemComponentRegistry'),blockComponentRegistry:wrap({registerCustomComponent(){}},'blockComponentRegistry'),customCommandRegistry:wrap({registerCommand(){},registerEnum(){}},'customCommandRegistry'),dimensionRegistry:registry});dispatch('after','worldLoad',{});}
- // Hold the item, let the script put its container in front of the player, then use it.
+ // Hold the item, let the script put its container in front of the player, then use it. Some scripts react to holding the item, others to using it.
+ async function holdAndOpen(item,title){
+  const slot=player.selectedSlotIndex,before=slots[slot];if(item)slots[slot]=new ItemStack(item);
+  const wait=async ticks=>{let target;for(let i=0;i<ticks&&!(target=spawned.reachable(player,title));i++)await advance(1);return target;};
+  let target=await wait(10);
+  if(!target&&item&&!currentForm){await triggerBody({event:'itemUse',item,equip:false});target=await wait(5);}
+  if(target&&spawned.open(player,target))return true;
+  if(target)log('warn','脚本取消了打开箱子的操作。');
+  slots[slot]=before;await advance(1);return false;
+ }
+ let joined=false;
  async function openContainer(request){
-  if(request.item&&request.equip!==false)slots[player.selectedSlotIndex]=new ItemStack(request.item);
-  let target;for(let i=0;i<10&&!(target=spawned.reachable(player));i++)await advance(1);
-  if(!target)log('warn','脚本没有在玩家面前生成带格子的实体，无法打开箱子界面。');else if(!spawned.open(player,target))log('warn','脚本取消了打开箱子的操作。');
-  return advance(2);
+  const items=(request.items||[request.item]).slice(0,24);
+  const titles=request.title===undefined?[undefined]:request.strict?[request.title]:[request.title,undefined];
+  const attempt=async()=>{for(const title of titles)for(const item of items)if(await holdAndOpen(item,title))return true;return false;};
+  if(await attempt())return advance(2);
+  // Scripts often prepare a player when they enter the world.
+  if(!joined){joined=true;await triggerBody({event:'playerJoin'});await triggerBody({event:'playerSpawn'});if(await attempt())return advance(2);}
+  log('warn','脚本没有在玩家面前生成带格子的实体，无法打开箱子界面。');return snapshot();
  }
  async function container({index}){beginAction('container','点击格子 '+index);spawned.take(player,index);return advance(2);}
  async function closeContainer(){spawned.close(player);return advance(1);}

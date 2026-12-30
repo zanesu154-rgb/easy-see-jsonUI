@@ -24,8 +24,11 @@ export function createEntityWorld({definitions={},ItemStack,itemState,dynamic,wr
  }
  const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
  const list=(dimension,options={})=>[...entities.values()].filter(entity=>entity.dimension.id===dimension.id&&(!options.type||[options.type,'minecraft:'+options.type].includes(entity.typeId))&&!(options.excludeTypes||[]).includes(entity.typeId)&&(options.tags||[]).every(tag=>entity.hasTag(tag))&&!(options.excludeTags||[]).some(tag=>entity.hasTag(tag))&&(!options.name||options.name===entity.nameTag)&&(!options.location||options.maxDistance===undefined||distance(entity.location,options.location)<=options.maxDistance));
- // The container entity a player standing here would reach.
- const reachable=player=>list(player.dimension,{location:player.location,maxDistance:7}).filter(entity=>entity._container).sort((a,b)=>distance(a.location,player.location)-distance(b.location,player.location))[0];
+ // The container entities a player standing here would reach, nearest first.
+ const inReach=player=>list(player.dimension,{location:player.location,maxDistance:7}).filter(entity=>entity._container).sort((a,b)=>distance(a.location,player.location)-distance(b.location,player.location));
+ // The game titles a container after its entity: the name tag, or the name of the entity type.
+ const titleOf=entity=>String(entity.nameTag||'entity.'+entity.typeId+'.name');
+ const reachable=(player,title)=>inReach(player).find(entity=>title===undefined||titleOf(entity)===title);
  function open(player,entity){
   const itemStack=player.getComponent('inventory').container.getItem(player.selectedSlotIndex),payload={player,target:entity,itemStack,cancel:false};
   dispatch('before','playerInteractWithEntity',payload);if(payload.cancel||!entity.isValid)return false;
@@ -43,7 +46,7 @@ export function createEntityWorld({definitions={},ItemStack,itemState,dynamic,wr
  }
  function state(){
   if(!opened)return null;const items=opened._container._slots.map(item=>item?{name:String(item.nameTag??''),count:item.amount,typeId:item.typeId}:null);while(items.length&&!items.at(-1))items.pop();
-  return {id:opened.id,typeId:opened.typeId,title:String(opened.nameTag||''),size:opened._container.size,items};
+  return {id:opened.id,typeId:opened.typeId,title:titleOf(opened),size:opened._container.size,items};
  }
  return {ScriptEntity,spawn,list,reachable,open,close,take,state,get:id=>entities.get(id),clear(){for(const entity of [...entities.values()])entity.remove();}};
 }

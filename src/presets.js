@@ -7,7 +7,7 @@ export function validateSimulation(value){
   if(!Array.isArray(items)||items.length>2048)throw Error(key+' 需要最多 2048 项的物品数组');
   for(const item of items){
    if(item===null)continue;
-   if(!item||typeof item!=='object'||Array.isArray(item)||item.name!==undefined&&typeof item.name!=='string'||item.texture!==undefined&&typeof item.texture!=='string'||item.count!==undefined&&(!Number.isInteger(item.count)||item.count<0))throw Error(key+' 的物品可填写字符串 name、texture 和非负整数 count');
+   if(!item||typeof item!=='object'||Array.isArray(item)||item.name!==undefined&&typeof item.name!=='string'||item.texture!==undefined&&typeof item.texture!=='string'||item.typeId!==undefined&&typeof item.typeId!=='string'||item.count!==undefined&&(!Number.isInteger(item.count)||item.count<0))throw Error(key+' 的物品可填写字符串 name、texture、typeId 和非负整数 count');
   }
  }
  if(value.collections!==undefined){
