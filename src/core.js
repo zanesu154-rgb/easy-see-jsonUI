@@ -1,7 +1,12 @@
 import {resolveSize} from './engine/size.js';
 import {parseTree} from '../vendor/jsonc-parser/main.js';
 // Parse JSONC while preserving character offsets for useful diagnostics.
-export function parse(text){let s=text.replace(/^\uFEFF/,' ');s=s.replace(/"(?:\\.|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,m=>m.startsWith('/')?m.replace(/[^\r\n]/g,' '):m);s=s.replace(/"(?:\\.|[^"\\])*"|,(\s*[}\]])/g,(m,end)=>end?' '+end:m);try{return {data:JSON.parse(s)}}catch(e){const errors=[];parseTree(text.replace(/^\uFEFF/,' '),errors,{allowTrailingComma:true});const pos=errors[0]?.offset??Number(/position (\d+)/.exec(e.message)?.[1]||0);const before=text.slice(0,pos).split('\n');return {error:`第 ${before.length} 行，第 ${before.at(-1).length+1} 列：${e.message}`}}}
+// Where the first bracketed value ends, or 0.
+function closing(s){let depth=0;for(const m of s.matchAll(/"(?:\\.|[^"\\])*"|[{}[\]]/g)){if('{['.includes(m[0]))depth++;else if('}]'.includes(m[0])&&--depth===0)return m.index+1;}return 0;}
+export function parse(text){let s=text.replace(/^\uFEFF/,' ');s=s.replace(/"(?:\\.|[^"\\])*"|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,m=>m.startsWith('/')?m.replace(/[^\r\n]/g,' '):m);s=s.replace(/"(?:\\.|[^"\\])*"|,(\s*[}\]])/g,(m,end)=>end?' '+end:m);try{return {data:JSON.parse(s)}}catch(e){
+ // The game stops reading at the closing bracket; leftovers behind it do no harm.
+ const end=closing(s);if(end&&s.slice(end).trim())try{return {data:JSON.parse(s.slice(0,end))}}catch{/* reported below */}
+ const errors=[];parseTree(text.replace(/^\uFEFF/,' '),errors,{allowTrailingComma:true});const pos=errors[0]?.offset??Number(/position (\d+)/.exec(e.message)?.[1]||0);const before=text.slice(0,pos).split('\n');return {error:`第 ${before.length} 行，第 ${before.at(-1).length+1} 列：${e.message}`}}}
 export function nodes(data){const out=[];function visit(obj,path,parent,name){if(!obj||typeof obj!=='object'||Array.isArray(obj))return;const n={obj,path,parent,name,id:JSON.stringify(path)};out.push(n);if(Array.isArray(obj.controls))obj.controls.forEach((entry,i)=>{if(entry&&typeof entry==='object'&&!Array.isArray(entry))Object.entries(entry).forEach(([k,v])=>visit(v,[...path,'controls',i,k],n,k))});}if(data&&typeof data==='object')Object.entries(data).forEach(([k,v])=>{if(k!=='namespace'&&!k.startsWith('$')&&v&&typeof v==='object'&&!Array.isArray(v))visit(v,[k],null,k)});return out;}
 export function at(data,path){return path.reduce((v,k)=>v?.[k],data)}
 // Lengths relative to the parent only. Layout resolves the child, sibling and own-size units.

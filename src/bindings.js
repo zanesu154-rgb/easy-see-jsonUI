@@ -84,7 +84,7 @@ export function runtimeObject(obj, form, simulation = {}, parentContext = {}, so
       if(Object.hasOwn(context,name))evaluated={value:context[name]};
       else if(typeof name==='string'&&name.startsWith('(')){
         // Binding-name expressions can contain variables naming other bindings.
-        const source=name.replace(/\$[\w]+/g,key=>typeof context[key]==='string'&&/^#[\w]+$/.test(context[key])?context[key]:key);
+        const source=name.replace(/\$[\w:]+/g,key=>typeof context[key]==='string'&&/^#[\w]+$/.test(context[key])?context[key]:key);
         guess=assume(source);
         evaluated=expression(source,context,guess);
       }else if((guess=assume(name)))evaluated={value:guess[name]};

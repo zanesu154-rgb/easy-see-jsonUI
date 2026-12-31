@@ -67,9 +67,9 @@ export async function loadOfficial(project,{fetcher=fetch,progress=()=>{},index=
   let collectTextures=true;
   function walk(value) {
     if(typeof value==='string') {
-      for(const match of value.matchAll(/(?:@|^)([A-Za-z_][\w]*)\.[\w]+/g))addNamespace(match[1]);
+      for(const match of value.matchAll(/(?:@|^)([A-Za-z_][\w:-]*)\.[\w-]+/g))addNamespace(match[1]);
       if(collectTextures)addTexture(value);
-    } else if(value&&typeof value==='object')for(const [key,x]of Object.entries(value)){for(const match of key.matchAll(/@([\w]+)\./g))addNamespace(match[1]);walk(x);}
+    } else if(value&&typeof value==='object')for(const [key,x]of Object.entries(value)){for(const match of key.matchAll(/@([\w:-]+)\./g))addNamespace(match[1]);walk(x);}
   }
   const inspect=bytes=>walk(parse(new TextDecoder().decode(bytes)).data);
   for(const [path,bytes]of project) {

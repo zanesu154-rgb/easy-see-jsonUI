@@ -8,7 +8,7 @@
 
 ## 功能
 
-支持附加包、ZIP 和独立 UI JSON 导入，控件树、基础静态预览、属性和源码编辑、数值偏移拖动、撤销重做、模拟数据及导出。
+支持附加包、ZIP、`.mcworld`、`.mctemplate` 和独立 UI JSON 导入（含嵌套的包，最多 60000 个文件），控件树、基础静态预览、属性和源码编辑、数值偏移拖动、撤销重做、模拟数据及导出。
 
 文本支持命名字号及 `font_scale_factor`；`normal` 按中文 8、常见字母和数字约 6 GUI 单位前进宽度、10 单位行高预览（中文字宽按游戏内截图量得），英文单词不拆开换行，再应用字体缩放和画布缩放。浏览器字体与游戏字形仍可能有差异。属性面板可以编辑命名字号、数字字号和字体缩放。
 
@@ -23,6 +23,10 @@
 `source_control_name` 也可以读取同一界面里任意控件的绑定值、`property_bag` 初始值、可见性、文字和贴图，不要求先后顺序；`resolve_sibling_scope` 只在同级（或同名父级）中查找。互相等待的控件取不到值，会在绑定记录里注明。`clip_ratio` 按裁掉的比例处理，保留 `clip_direction` 一侧。
 
 带 `collection_name` 的列表工厂按模拟数据生成：填写 `"collections": {"列表名": [{"#label": "第一项"}]}`，或在 `bindings` 里给出 `#collection_length` 所绑定的数量。没有数据时不生成。模拟数据里有 `title`、`subtitle` 或 `actionbar` 时，HUD 的标题和动作栏模板会出现；位移动画未播放时停在终点。
+
+包也可以自己算出 `#collection_length`：写成表达式，或给出模板名列表。用它实现「标题对上才出现一页」的写法会当作标题页列出。标题页里面还要求更完整标题时（例如箱子大小），示例标题会一并补上。
+
+靠 `title`、`subtitle`、`actionbar` 暗号触发的 HUD 部件，打开时自动填入能触发它的示例文字，离开后撤掉；自己填过内容时不改动。
 
 ## 原版预览资源
 
@@ -45,6 +49,7 @@
 2. `documents.js`：按“命名空间.控件名”合并各包的同名定义，每个包贡献一层。只改一个属性时，其余属性和子控件沿用下层。
 3. `modifications.js`：执行 `insert_*`、`move_*`、`swap`、`replace`、`remove`，对 `controls`、`bindings`、`variables` 等数组有效。找不到目标或原定义时给出提示。
 4. `variables.js`、`expand.js`：处理继承、同名变量透传（`"$x": "$x"`）、`variables` / `requires`，以及属性中的变量表达式。游戏自身提供的平台开关见 `platform.js`，默认关闭。写在控件自身处的 `$x|default` 会替换外层同名的默认值，但不会替换外层明确给出的值；这条规则由原版写法推断。
+   字符串截取（`'%.4s' * #text`）按 UTF-8 字节计算，`§` 占 2 个、汉字占 3 个。放在原版路径下的文件可以不写 `namespace`；没列入本包 `_ui_defs.json` 的文件让位于列入的；贴图名不分大小写。
 5. `size.js`：支持 `%`、`%c`、`%cm`、`%sm`、`%x`、`%y`、`px` 及多段加减。
 6. `nine-slice.js`：支持单个数字或 `[左, 上, 右, 下]`，并按 `base_size` 换算高清贴图。没有九宫格的贴图可用 `tiled`（`true`、`"x"`、`"y"`）和 `tiled_scale` 平铺。
 7. `language.js`：读取 `texts/*.lang`，优先简体中文，其次英文；`localize: false` 的文本保持原样。

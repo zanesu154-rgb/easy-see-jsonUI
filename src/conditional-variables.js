@@ -11,5 +11,5 @@ export function variableRules(obj){
 }
 export function simulationVariables(sim={}){
  const pocket=sim.pocketScreen??sim.touch??false;
- return {'$container_title':sim.containerTitle??'普通箱子','$pocket_edition':sim.pocketEdition??pocket,'$pocket_screen':pocket,'$desktop_screen':!pocket,'$touch':sim.touch??pocket,'#title_text':sim.formTitle??'','#text':sim.formTitle??'',...sim.variables,...sim.bindings};
+ return {'$container_title':sim.containerTitle??'普通箱子','$actionbar_text':sim.actionbar||'动作栏文字','$pocket_edition':sim.pocketEdition??pocket,'$pocket_screen':pocket,'$desktop_screen':!pocket,'$touch':sim.touch??pocket,'#title_text':sim.formTitle??'','#text':sim.formTitle??'',...sim.variables,...sim.bindings};
 }

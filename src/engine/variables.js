@@ -63,7 +63,7 @@ export function applyVariables(scope,obj,{globals={},trace=[],path=[],written=()
 /** Evaluate an expression, following variables that contain other variables or expressions. */
 export function evaluate(source,scope,globals={},seen=new Set()){
  const context={};
- for(const [key]of source.matchAll(/\$[\w]+/g)){
+ for(const [key]of source.matchAll(/\$[\w:]+/g)){
   if(Object.hasOwn(context,key))continue;
   try{
    const value=dereference(key,scope,globals,seen);
